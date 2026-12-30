@@ -6,9 +6,12 @@ Base: OQB Remote Play `1.0.0-beta.2+oqb.9`, commit `604e1b988ee6c3ef93ee4a58e015
 
 - `Source/Host/source/modes/Chat.c`, `Chat.h`, `ChatCore.h` y `ChatWire.h` (nuevos), `modes/DirectoWeb.c`, `net/WebRtc.c`, `net/WebRtc.h`, `ipc/ipc.c`: chat entre la consola y quien juega desde la página, por un canal propio de la misma conexión. El módulo guarda en memoria los últimos 16 mensajes y los olvida cuando entra gente nueva a una sala vacía.
 - `Source/Boton/source/panel.hpp` y `teclado.hpp` (nuevos): los mensajes salen en el botón flotante y se contestan desde un panel con respuestas rápidas y teclado.
-- `Source/Boton/source/main.cpp`: mantener presionado el botón flotante dos segundos y soltarlo, o ZL + ZR + abajo durante un segundo, lo quita de la pantalla. Se vuelve a poner desde Ultrahand.
 - `Source/Host/source/hidplus/hidplus_log.cpp`: si la consola rechaza un mando, queda anotado en el registro.
 - El módulo se compila con `.github/workflows/modulo.yml`: Atmosphère 1.12.3 y el mismo libnx.
+
+## 1.0.4 · 29 de diciembre de 2026
+
+- `Source/Boton/source/main.cpp`: mantener presionado el botón flotante dos segundos y soltarlo, o ZL + ZR + abajo durante un segundo, lo quita de la pantalla. Se vuelve a poner desde Ultrahand.
 
 ## 1.0.3 · 29 de diciembre de 2026
 
