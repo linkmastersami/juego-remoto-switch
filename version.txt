@@ -1,4 +1,4 @@
 LMG-ACTUALIZACION 1
-version 2 1.0.1
-app 6a63dfea442d87ce4ed7aae14dcaff5014ce5b7a884a6cc3bb04d1f89d580779 20555569 v2/Juego-Remoto-LMG.nro
-archivo 0e870b884b08916c05df6ee611ca6e20f96bf236495453fe27618c3b102c26fe 577596 v2/Juego-Remoto-LMG.ovl switch/.overlays/Juego-Remoto-LMG.ovl 0
+version 3 1.0.2
+app 84e5a1e02649cc6168904a23358a268c4c8c0017b51d641d5e04511b14036c0e 20555569 v3/Juego-Remoto-LMG.nro
+archivo 30b5b0b4d67b1871c28d03b1afb163e678dc680f13060a691a41d904825cbe41 577596 v3/Juego-Remoto-LMG.ovl switch/.overlays/Juego-Remoto-LMG.ovl 0
