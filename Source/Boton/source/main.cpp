@@ -7,6 +7,7 @@
 #include <tesla.hpp>
 
 #include "modulo.hpp"
+#include "ritmo.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -29,7 +30,7 @@ std::atomic<u64> g_wideUntil{0};                         // until when it shows 
 std::mutex g_mutex;
 Modulo::Estado g_state;
 u64 g_answeredAt = 0, g_stoppedAt = 0; // last answer of the module, last time it accepted the pause
-LEvent g_ask;                          // wakes the thread that talks to the module
+std::atomic<bool> g_ask{false};        // a tap: visit the module soon
 
 u64 Now()
 {
@@ -41,7 +42,7 @@ void Toggle()
     const bool paused = !g_paused.load();
     g_paused = paused;
     g_wideUntil = Now() + 5 * Second;
-    leventSignal(&g_ask);
+    g_ask = true;
     paused ? triggerOffFeedback() : triggerOnFeedback();
 }
 
@@ -78,7 +79,10 @@ void ModuleThread(void *)
     while (g_run)
     {
         if (tsl::hlp::waitWhileSleeping(Second))
+        {
+            svcSleepThread(Second / 10); // never a loop without rest
             continue;
+        }
         const bool paused = g_paused;
         const Modulo::Estado now = Modulo::Visitar(paused ? 1 : wasPaused ? 0 : -1);
         if (now.contesta || !now.encendido)
@@ -100,7 +104,8 @@ void ModuleThread(void *)
             std::lock_guard<std::mutex> lock(g_mutex);
             g_stoppedAt = Now();
         }
-        leventWait(&g_ask, now.contesta || !now.encendido ? Second : Second / 4);
+        Ritmo::Descansa(now.contesta || !now.encendido ? 1000 : 250, g_ask, g_run,
+                        [](int ms) { svcSleepThread(ms * 1'000'000LL); });
     }
     if (wasPaused)
         Modulo::Visitar(0);
@@ -117,7 +122,10 @@ void InputThread(void *)
     while (g_run)
     {
         if (tsl::hlp::waitWhileSleeping(Second))
+        {
+            svcSleepThread(Second / 10); // never a loop without rest
             continue;
+        }
         const u64 now = Now();
         HidTouchScreenState touch = {};
         const bool finger = hidGetTouchScreenStates(&touch, 1) && touch.count == 1;
@@ -292,7 +300,6 @@ public:
     ~ButtonGui() override
     {
         g_run = false;
-        leventSignal(&g_ask);
         if (m_module)
             threadWaitForExit(&m_moduleThread), threadClose(&m_moduleThread);
         if (m_input)
@@ -355,6 +362,5 @@ int main(int argc, char **argv)
     ult::DefaultFramebufferHeight = FrameH;
     overlayModes.insert(ModeName); // a mode that stays on the screen: the library neither takes the controls nor hides it
     lastMode = ModeName;
-    leventClear(&g_ask);
     return tsl::loop<ButtonOverlay>(argc, argv);
 }

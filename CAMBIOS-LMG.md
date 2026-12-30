@@ -2,6 +2,10 @@
 
 Base: OQB Remote Play `1.0.0-beta.2+oqb.9`, commit `604e1b988ee6c3ef93ee4a58e01596342a512fd7` de https://github.com/ohquebacan/NX-Remote-Play
 
+## 1.0.2 · 29 de diciembre de 2026
+
+- `Source/Boton`: tocar el botón (o ZL + ZR + −) ya no deja un ciclo sin descanso que trababa la consola. La espera entre consultas al módulo está en `ritmo.hpp` (nuevo) y se prueba en `pruebas/ritmo.cpp`.
+
 ## 1.0.1 · 29 de diciembre de 2026
 
 - `Scenes/SceneHost.cpp` y `Scenes/Enlace.hpp` (nuevo): la sala muestra un código QR que abre la página propia con el ID y la clave.
