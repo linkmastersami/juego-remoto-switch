@@ -1,0 +1,33 @@
+// Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
+#pragma once
+
+#include <cstdint>
+#include <string_view>
+
+enum class Scene
+{
+    Host,
+
+    FatalError,
+};
+
+// Each implemented in its own scenes cpp file
+namespace scenes
+{
+void InitHost();
+void Host();
+void FatalError();
+} // namespace scenes
+
+// from main.cpp
+namespace app
+{
+void FatalError(std::string_view message, std::string_view secondline);
+
+void SetNextScene(Scene s);
+
+void RequestExit();
+// true when another app opened this one and leaving goes back to it.
+bool HasReturn();
+void OpenNewVersion(); // closes the app and opens the version UpdateCheck left ready
+} // namespace app

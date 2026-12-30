@@ -1,0 +1,13 @@
+# Cambios de Link Master Games
+
+Base: OQB Remote Play `1.0.0-beta.2+oqb.9`, commit `604e1b988ee6c3ef93ee4a58e01596342a512fd7` de https://github.com/ohquebacan/NX-Remote-Play
+
+## 1.0.0 · 29 de diciembre de 2026
+
+- `Source/Boton/` (nuevo): botón flotante que muestra si la sala está abierta y quién juega, y pausa o reactiva los botones de los jugadores.
+- `Source/Nro/source/Network/UpdateCheck.cpp`, `UpdateCheck.hpp` y `Manifiesto.hpp` (nuevo): la app baja su versión nueva de este repositorio, comprueba tamaño y SHA-256 y se cambia sola al cerrarse. Guarda la anterior como `.anterior`. También instala y repara el botón flotante.
+- `Source/Nro/source/main.cpp`, `Scenes/SceneHost.cpp`, `Scenes/Scenes.hpp`: avisos de la actualización, nombre propio, créditos a los dos proyectos y dirección de la página propia.
+- `Source/Nro/icon.jpg`, `Makefile`, `UI/UI.cpp`, `Network/LogExport.cpp`: ícono, nombre y versión propios.
+- `Source/version.mk`, `pruebas/`, `.github/workflows/` (nuevos): versión, pruebas y compilación.
+- Se quitaron las partes que esta versión no compila: Android, escritorio, Mac, servidor y cámara virtual. Siguen en el proyecto base.
+- `Source/Host` y `Source/Donor` no cambiaron y no se publican aquí.

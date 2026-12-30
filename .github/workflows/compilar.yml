@@ -1,0 +1,47 @@
+name: Compilar
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  LIBNX: 20cbcfd90567f7bf84df7725f27e345e2164fa6b
+  LIBULTRAHAND: f58503071976881ec8c9c4097a7681fe2343a747
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -Wall -Wextra -o /tmp/p pruebas/manifiesto.cpp && cd /tmp && ./p
+  compilar:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { parte: Nro, sale: Juego-Remoto-LMG.nro }
+          - { parte: Boton, sale: Juego-Remoto-LMG.ovl }
+    steps:
+      - uses: actions/checkout@v4
+      - name: libnx, la misma versión con la que se probó el proyecto base
+        run: |
+          git clone -q https://github.com/switchbrew/libnx.git /tmp/libnx
+          cd /tmp/libnx && git checkout -q $LIBNX && make -j$(nproc) >/tmp/libnx.log 2>&1 || { tail -40 /tmp/libnx.log; exit 1; }
+          cd nx && make install >/dev/null
+      - name: libultrahand
+        if: matrix.parte == 'Boton'
+        run: |
+          mkdir -p Source/Boton/lib && git clone -q https://github.com/ppkantorski/libultrahand.git Source/Boton/lib/libultrahand
+          git config --global --add safe.directory '*'
+          git -C Source/Boton/lib/libultrahand checkout -q $LIBULTRAHAND
+      - name: Compilar
+        run: |
+          dkp-pacman -Q | grep -E 'ffmpeg|curl|mesa|minizip|glfw' || true
+          make -C Source/${{ matrix.parte }} -j$(nproc)
+          ls -l Source/${{ matrix.parte }}/${{ matrix.sale }} && sha256sum Source/${{ matrix.parte }}/${{ matrix.sale }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.parte }}
+          path: Source/${{ matrix.parte }}/${{ matrix.sale }}
