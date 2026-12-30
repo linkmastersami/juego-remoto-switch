@@ -1,5 +1,5 @@
 LMG-ACTUALIZACION 1
-version 6 1.1.0
-app 8bee725e4f8dc675611af47c68b6e35ac971b4a781732d83724e378d4b7556fc 20555569 v6/Juego-Remoto-LMG.nro
-archivo 263f0ce7cea8806c455500b0dc4bb26e7a10d87c775935aa8e041a2e7d7d1d04 614460 v6/Juego-Remoto-LMG.ovl switch/.overlays/Juego-Remoto-LMG.ovl 0
-archivo f16b41c8064fa5baf342eb5edeb4d987cb820f6121b00e71dc6b04b995788b35 702011 v6/exefs.nsp atmosphere/contents/4E5852656D6F7465/exefs.nsp 1
+version 7 1.1.1
+app 13454f410f634d59941a56e0192da08bb49f5ffcc999f432a2a552c6b3a4198a 20555569 v7/Juego-Remoto-LMG.nro
+archivo cf7c88b698ec6723da6b4d86fca2322119d846a6cc108a92597a5eddc53a8ecd 614460 v7/Juego-Remoto-LMG.ovl switch/.overlays/Juego-Remoto-LMG.ovl 0
+archivo 21f0efa30d85eee3eed28f636adebe3af128990666c8348529f9fa37b7cbf619 702151 v7/exefs.nsp atmosphere/contents/4E5852656D6F7465/exefs.nsp 1
