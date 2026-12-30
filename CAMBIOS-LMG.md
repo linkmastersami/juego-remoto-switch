@@ -2,6 +2,10 @@
 
 Base: OQB Remote Play `1.0.0-beta.2+oqb.9`, commit `604e1b988ee6c3ef93ee4a58e01596342a512fd7` de https://github.com/ohquebacan/NX-Remote-Play
 
+## 1.0.4 · 29 de diciembre de 2026
+
+- `Source/Boton/source/main.cpp`: mantener presionado el botón flotante dos segundos y soltarlo, o ZL + ZR + abajo durante un segundo, lo quita de la pantalla. Se vuelve a poner desde Ultrahand.
+
 ## 1.0.3 · 29 de diciembre de 2026
 
 - `Source/Boton`: el botón abre o cierra la sala en lugar de pausar a los jugadores. Qué hace cada toque está en `orden.hpp` (nuevo) y se prueba en `pruebas/orden.cpp`.

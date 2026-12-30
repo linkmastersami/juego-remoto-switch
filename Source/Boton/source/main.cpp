@@ -24,6 +24,8 @@ constexpr const char *Folder = "sdmc:/config/juego-remoto", *PositionFile = "sdm
 constexpr int FrameW = 448, FrameH = 128, Edge = 10;
 constexpr u64 Second = 1'000'000'000ULL;
 constexpr u64 RoomKeys = HidNpadButton_ZL | HidNpadButton_ZR | HidNpadButton_Minus;
+constexpr u64 RemoveKeys = HidNpadButton_ZL | HidNpadButton_ZR | HidNpadButton_Down;
+constexpr u64 RemoveHold = 2 * Second; // held still this long, letting go takes the button away
 
 std::atomic<bool> g_run{false}, g_dragging{false};
 std::atomic<int> g_x{Edge}, g_y{Edge}, g_w{60}, g_h{44}; // the button, in 1280x720 coordinates
@@ -32,6 +34,8 @@ std::mutex g_mutex;
 Modulo::Estado g_state;
 Orden g_order;
 u64 g_answeredAt = 0; // last answer of the module
+std::atomic<bool> g_remove{false};     // take the button away, from the screen's own thread
+std::atomic<bool> g_removing{false};   // it goes when the finger lets go
 std::atomic<bool> g_ask{false};        // a tap: visit the module soon
 
 u64 Now()
@@ -138,6 +142,7 @@ void InputThread(void *)
     PadState pad;
     padInitialize(&pad, HidNpadIdType_No1, HidNpadIdType_Handheld);
     bool touching = false, mine = false, moved = false, keysDone = false;
+    u64 removeAt = 0;
     u64 downAt = 0, keysAt = 0;
     int fromX = 0, fromY = 0, startX = 0, startY = 0;
     while (g_run)
@@ -165,6 +170,10 @@ void InputThread(void *)
                 // Hold it for half a second and drag to move it.
                 if (!moved && now - downAt > Second / 2 && std::abs(x - fromX) + std::abs(y - fromY) > 12)
                     moved = true, g_dragging = true;
+                const bool removing = !moved && now - downAt >= RemoveHold;
+                if (removing && !g_removing)
+                    triggerOffFeedback();
+                g_removing = removing;
                 if (moved)
                 {
                     g_x = std::clamp(startX + x - fromX, Edge, 1280 - Edge - g_w.load());
@@ -176,9 +185,11 @@ void InputThread(void *)
         {
             if (moved)
                 SavePosition();
+            else if (touch.count == 0 && now - downAt >= RemoveHold)
+                g_remove = true;
             else if (touch.count == 0 && now - downAt < Second / 2)
                 Tap();
-            g_dragging = false;
+            g_dragging = false, g_removing = false;
         }
         touching = finger;
 
@@ -192,6 +203,15 @@ void InputThread(void *)
         }
         else
             keysAt = 0, keysDone = false;
+        if ((padGetButtons(&pad) & RemoveKeys) == RemoveKeys)
+        {
+            if (!removeAt)
+                removeAt = now;
+            if (now - removeAt > Second)
+                g_remove = true;
+        }
+        else
+            removeAt = 0;
         svcSleepThread(25'000'000);
     }
 }
@@ -238,7 +258,9 @@ public:
         tsl::Color color = Gray;
         std::string text;
         bool alert = false; // stays wide: it is waiting for something
-        if (!answered)
+        if (g_removing)
+            text = "Suelta para quitarlo", color = Amber, alert = true;
+        else if (!answered)
             text = "Buscando…";
         else if (!state.encendido)
             text = "Juego remoto apagado";
@@ -331,6 +353,16 @@ public:
     }
     void update() override
     {
+        if (g_remove.exchange(false))
+        {
+            // Back to Ultrahand, hidden: opening it from its menu brings the button back.
+            isRendering = false;
+            leventSignal(&renderingStopEvent);
+            ult::setIniFileValue(ult::ULTRAHAND_CONFIG_INI_PATH, ult::ULTRAHAND_PROJECT_NAME, ult::IN_OVERLAY_STR, ult::FALSE_STR);
+            tsl::setNextOverlay(returnOverlayPath);
+            tsl::Overlay::get()->close(true);
+            return;
+        }
         // The slow, cheap drawing starts after the first frames.
         if (m_frames < 3 && ++m_frames == 3)
         {
