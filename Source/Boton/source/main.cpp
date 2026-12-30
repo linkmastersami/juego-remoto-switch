@@ -7,6 +7,7 @@
 #include <tesla.hpp>
 
 #include "modulo.hpp"
+#include "orden.hpp"
 #include "ritmo.hpp"
 #include <algorithm>
 #include <atomic>
@@ -22,14 +23,15 @@ constexpr const char *Folder = "sdmc:/config/juego-remoto", *PositionFile = "sdm
 // The layer is a small window that follows the button: 448x128 of the 1280x720 screen.
 constexpr int FrameW = 448, FrameH = 128, Edge = 10;
 constexpr u64 Second = 1'000'000'000ULL;
-constexpr u64 PauseKeys = HidNpadButton_ZL | HidNpadButton_ZR | HidNpadButton_Minus;
+constexpr u64 RoomKeys = HidNpadButton_ZL | HidNpadButton_ZR | HidNpadButton_Minus;
 
-std::atomic<bool> g_run{false}, g_paused{false}, g_dragging{false};
+std::atomic<bool> g_run{false}, g_dragging{false};
 std::atomic<int> g_x{Edge}, g_y{Edge}, g_w{60}, g_h{44}; // the button, in 1280x720 coordinates
 std::atomic<u64> g_wideUntil{0};                         // until when it shows its text
 std::mutex g_mutex;
 Modulo::Estado g_state;
-u64 g_answeredAt = 0, g_stoppedAt = 0; // last answer of the module, last time it accepted the pause
+Orden g_order;
+u64 g_answeredAt = 0; // last answer of the module
 std::atomic<bool> g_ask{false};        // a tap: visit the module soon
 
 u64 Now()
@@ -37,13 +39,31 @@ u64 Now()
     return armTicksToNs(armGetSystemTick());
 }
 
-void Toggle()
+bool IsOpen(const Modulo::Estado &state)
 {
-    const bool paused = !g_paused.load();
-    g_paused = paused;
+    return state.encendido && state.sala.state != HostingState_Disabled;
+}
+int Players(const Modulo::Estado &state)
+{
+    int count = 0;
+    for (const ViewerInfo &viewer : state.jugadores)
+        count += viewer.present ? 1 : 0;
+    return count;
+}
+
+// A tap: opens the room, or closes it.
+void Tap()
+{
+    Orden::Toque what;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        what = g_order.Tocar(Now() / 1'000'000, g_answeredAt && g_state.encendido, IsOpen(g_state), Players(g_state));
+    }
     g_wideUntil = Now() + 5 * Second;
+    if (what == Orden::Toque::Nada)
+        return;
     g_ask = true;
-    paused ? triggerOffFeedback() : triggerOnFeedback();
+    what == Orden::Toque::Abrir ? triggerOnFeedback() : triggerOffFeedback();
 }
 
 void LoadPosition()
@@ -70,12 +90,10 @@ void SavePosition()
     }
 }
 
-// Asks the module once a second. While paused it also repeats the pause, which the module drops by itself after 3 seconds:
-// if this overlay closes, nobody is left blocked.
+// Asks the module once a second and carries it the order to open or close the room.
 void ModuleThread(void *)
 {
-    bool wasPaused = false;
-    int players = -1;
+    int players = -1, open = -1;
     while (g_run)
     {
         if (tsl::hlp::waitWhileSleeping(Second))
@@ -83,32 +101,35 @@ void ModuleThread(void *)
             svcSleepThread(Second / 10); // never a loop without rest
             continue;
         }
-        const bool paused = g_paused;
-        const Modulo::Estado now = Modulo::Visitar(paused ? 1 : wasPaused ? 0 : -1);
-        if (now.contesta || !now.encendido)
-            wasPaused = paused;
-        if (now.contesta || !now.encendido)
-        {
-            int count = 0;
-            for (const ViewerInfo &viewer : now.jugadores)
-                count += viewer.present ? 1 : 0;
-            if (count != players)
-                g_wideUntil = Now() + 5 * Second; // someone came in or left
-            players = count;
-            std::lock_guard<std::mutex> lock(g_mutex);
-            g_state = now;
-            g_answeredAt = Now();
-        }
-        if (now.frenado)
+        int order;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
-            g_stoppedAt = Now();
+            order = g_order.porEnviar;
         }
-        Ritmo::Descansa(now.contesta || !now.encendido ? 1000 : 250, g_ask, g_run,
-                        [](int ms) { svcSleepThread(ms * 1'000'000LL); });
+        const Modulo::Estado now = Modulo::Visitar(order);
+        const bool answer = now.contesta || !now.encendido;
+        bool busy;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            const u64 ms = Now() / 1'000'000;
+            if (order >= 0)
+                g_order.Enviada(ms, now.entregada, now.aceptada);
+            g_order.Estado(ms, now.contesta, IsOpen(now));
+            busy = g_order.meta >= 0;
+            if (answer)
+            {
+                g_state = now;
+                g_answeredAt = Now();
+            }
+        }
+        if (answer)
+        {
+            if (Players(now) != players || IsOpen(now) != open)
+                g_wideUntil = Now() + 5 * Second; // someone came in or left, or the room changed
+            players = Players(now), open = IsOpen(now);
+        }
+        Ritmo::Descansa(answer && !busy ? 1000 : 250, g_ask, g_run, [](int ms) { svcSleepThread(ms * 1'000'000LL); });
     }
-    if (wasPaused)
-        Modulo::Visitar(0);
 }
 
 // The button and its keys, read apart from the drawing so that a short tap is never missed. The game keeps getting everything.
@@ -156,18 +177,18 @@ void InputThread(void *)
             if (moved)
                 SavePosition();
             else if (touch.count == 0 && now - downAt < Second / 2)
-                Toggle();
+                Tap();
             g_dragging = false;
         }
         touching = finger;
 
         padUpdate(&pad);
-        if ((padGetButtons(&pad) & PauseKeys) == PauseKeys)
+        if ((padGetButtons(&pad) & RoomKeys) == RoomKeys)
         {
             if (!keysAt)
                 keysAt = now;
             if (!keysDone && now - keysAt > 6 * Second / 10)
-                keysDone = true, Toggle();
+                keysDone = true, Tap();
         }
         else
             keysAt = 0, keysDone = false;
@@ -194,15 +215,16 @@ public:
     void draw(tsl::gfx::Renderer *renderer) override
     {
         Modulo::Estado state;
-        u64 answered, stopped;
+        Orden order;
+        u64 answered;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
-            state = g_state, answered = g_answeredAt, stopped = g_stoppedAt;
+            state = g_state, answered = g_answeredAt, order = g_order;
         }
-        const u64 now = Now();
-        const bool paused = g_paused, open = state.encendido && state.sala.state != HostingState_Disabled;
+        const u64 now = Now(), ms = now / 1'000'000;
+        const bool open = IsOpen(state);
         int count = 0;
-        std::string name, trusted;
+        std::string name;
         for (const ViewerInfo &viewer : state.jugadores)
         {
             if (!viewer.present)
@@ -211,27 +233,27 @@ public:
             who = who.empty() ? "Jugador" : Short(who, 14);
             if (!count++)
                 name = who;
-            if (viewer.flags & VIEWER_FLAG_TRUSTED)
-                trusted = who;
         }
 
         tsl::Color color = Gray;
         std::string text;
-        bool alert = false; // stays open: the pause is not doing what it says
+        bool alert = false; // stays wide: it is waiting for something
         if (!answered)
             text = "Buscando…";
         else if (!state.encendido)
             text = "Juego remoto apagado";
-        else if (paused && now - stopped > 3 * Second && now > g_wideUntil.load() - 4 * Second)
-            text = "La pausa no responde", color = Amber, alert = true;
-        else if (paused && !trusted.empty())
-            text = trusted + " es de confianza: sigue", color = Amber, alert = true;
-        else if (paused)
-            text = count == 1 ? "En pausa: " + name : "Botones en pausa", color = Amber;
+        else if (order.meta >= 0)
+            text = order.meta ? "Abriendo sala…" : "Cerrando sala…", color = Amber, alert = true;
+        else if (ms < order.falla)
+            text = open ? "No se pudo cerrar" : "No se pudo abrir", color = Amber, alert = true;
+        else if (open && count && ms < order.confirma)
+            text = "Toca otra vez para cerrar", color = Amber, alert = true;
         else if (!open)
             text = "Sala cerrada";
         else if (count)
             text = count == 1 ? "Jugando: " + name : std::to_string(count) + " jugando", color = Green;
+        else if (state.sala.state == HostingState_Error)
+            text = "Sala sin conexión", color = Amber;
         else
             text = "Sala abierta", color = Purple;
 
@@ -255,12 +277,7 @@ public:
         renderer->fillScreen(tsl::Color(0, 0, 0, 0));
         renderer->drawRoundedRectSingleThreaded(left, top, width, height, height / 2 - 1, Background);
         renderer->drawCircle(cx, cy, 14, true, color);
-        if (paused)
-        {
-            renderer->drawRect(cx - 6, cy - 7, 4, 14, Background);
-            renderer->drawRect(cx + 2, cy - 7, 4, 14, Background);
-        }
-        else if (count > 1)
+        if (count > 1)
             renderer->drawString(std::to_string(count), false, cx - 5, cy + 7, font, Background);
         else if (count == 0)
             renderer->drawCircle(cx, cy, 8, true, Background);

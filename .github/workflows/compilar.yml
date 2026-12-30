@@ -16,6 +16,7 @@ jobs:
       - run: g++ -std=c++17 -Wall -Wextra -o /tmp/p pruebas/manifiesto.cpp && cd /tmp && ./p
       - run: g++ -std=c++17 -Wall -o /tmp/q pruebas/qr.cpp Source/Nro/source/UI/qrcodegen.cpp && /tmp/q
       - run: g++ -std=c++17 -Wall -o /tmp/r pruebas/ritmo.cpp && /tmp/r
+      - run: g++ -std=c++17 -Wall -o /tmp/o pruebas/orden.cpp && /tmp/o
   compilar:
     runs-on: ubuntu-latest
     container: devkitpro/devkita64:latest

@@ -28,13 +28,14 @@ struct Estado
 {
     bool encendido = false; // the module exists
     bool contesta = false;  // it answered this time (the app may have been using it)
-    bool frenado = false;   // it accepted the pause
+    bool entregada = false; // it received the order to open or close the room
+    bool aceptada = false;  // and it did not refuse
     HostingSnapshot sala = {};
     ViewerInfo jugadores[VIEWER_INFO_SLOTS] = {};
 };
 
-// pausa 1: ignore the players' buttons (the module forgets it after 3 seconds: it has to be repeated); 0: let them play; -1: nothing.
-inline Estado Visitar(int pausa)
+// orden 1: open the room; 0: close it; -1: only ask.
+inline Estado Visitar(int orden)
 {
     Estado out;
     if (R_FAILED(smInitialize()))
@@ -45,14 +46,22 @@ inline Estado Visitar(int pausa)
         out.encendido = true;
         if (R_SUCCEEDED(smGetService(&service, "nxremote")))
         {
-            bool ok = true;
-            if (pausa >= 0)
+            // The first question tells whether it is attending us: it closes the visit when the app is already in.
+            bool ok = R_SUCCEEDED(serviceDispatchOut(&service, CMD_GET_HOSTING_STATE, out.sala));
+            if (ok && orden >= 0)
             {
-                const u32 front = pausa ? 1 : 0;
-                ok = R_SUCCEEDED(serviceDispatchIn(&service, CMD_NRO_FRONT, front));
-                out.frenado = ok && pausa;
+                const u32 on = orden ? 1 : 0;
+                out.entregada = true;
+                out.aceptada = R_SUCCEEDED(serviceDispatchIn(&service, CMD_SET_HOSTING_ENABLED, on));
+                // Closing only keeps new players out: those already in are sent home one by one.
+                for (u32 slot = 0; out.aceptada && !orden && slot < VIEWER_INFO_SLOTS; ++slot)
+                {
+                    ViewerInfo viewer = {};
+                    if (R_SUCCEEDED(serviceDispatchInOut(&service, CMD_GET_VIEWER, slot, viewer)) && viewer.present)
+                        serviceDispatchIn(&service, CMD_KICK_VIEWER, slot);
+                }
+                ok = R_SUCCEEDED(serviceDispatchOut(&service, CMD_GET_HOSTING_STATE, out.sala));
             }
-            ok = ok && R_SUCCEEDED(serviceDispatchOut(&service, CMD_GET_HOSTING_STATE, out.sala));
             for (u32 slot = 0; ok && slot < VIEWER_INFO_SLOTS; ++slot)
                 ok = R_SUCCEEDED(serviceDispatchInOut(&service, CMD_GET_VIEWER, slot, out.jugadores[slot]));
             out.contesta = ok;
