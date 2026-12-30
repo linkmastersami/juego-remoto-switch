@@ -4,6 +4,7 @@ extern "C"
 #include "../Source/Host/source/modes/ChatCore.h"
 }
 #include <cstdio>
+#include <cstring>
 #include <string>
 static int fallas = 0;
 static void es(bool bien, const char *caso)
