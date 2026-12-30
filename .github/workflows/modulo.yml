@@ -1,0 +1,46 @@
+name: Modulo
+# El módulo que arranca con la consola. Aparte porque compilar Atmosphère tarda; solo corre si cambia algo suyo.
+on:
+  push:
+    branches: [main, chat]
+    paths: ['Source/Host/**', '.github/workflows/modulo.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  COMMIT_LIBNX: 20cbcfd90567f7bf84df7725f27e345e2164fa6b
+  COMMIT_ATMOSPHERE: 48d32d17722d8d5785a9e35f4fdaf66df88a06a2 # 1.12.3
+jobs:
+  modulo:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: libnx
+        run: |
+          git config --global --add safe.directory '*'
+          git clone -q https://github.com/switchbrew/libnx.git /tmp/libnx
+          cd /tmp/libnx && git checkout -q $COMMIT_LIBNX && make -j$(nproc) >/tmp/libnx.log 2>&1 || { tail -40 /tmp/libnx.log; exit 1; }
+          cd nx && make install >/dev/null
+      - name: Paquetes
+        run: dkp-pacman -Syu --noconfirm --needed switch-mbedtls switch-libopus >/dev/null 2>&1 || true; dkp-pacman -Q | grep -E 'opus|mbedtls|devkitA64|tools'
+      - id: guardado
+        uses: actions/cache@v4
+        with:
+          path: ams
+          key: ams-${{ env.COMMIT_ATMOSPHERE }}-${{ env.COMMIT_LIBNX }}-${{ hashFiles('Source/Host/atmosphere-patch/*.patch') }}
+      - name: libstratosphere
+        if: steps.guardado.outputs.cache-hit != 'true'
+        run: |
+          git init -q ams && cd ams
+          git fetch -q --depth 1 https://github.com/Atmosphere-NX/Atmosphere.git $COMMIT_ATMOSPHERE && git checkout -q FETCH_HEAD
+          git apply --whitespace=nowarn ../Source/Host/atmosphere-patch/nxrp-libstratosphere.patch
+          make -C libraries/libstratosphere nx_release -j$(nproc) >/tmp/ams.log 2>&1 || { grep -m20 -iE 'error|No such' /tmp/ams.log; tail -30 /tmp/ams.log; exit 1; }
+      - name: Módulo
+        run: |
+          rm -rf ams/stratosphere/nxremoteplay && cp -R Source/Host ams/stratosphere/nxremoteplay
+          make -C ams/stratosphere/nxremoteplay ATMOSPHERE_CHECKED_LIBSTRATOSPHERE=1 CONFIG_JSON=nxremoteplay.json nx_release -j$(nproc)
+          mkdir sale && find ams/stratosphere/nxremoteplay/out -name '*.nsp' -exec cp {} sale/exefs.nsp ';'
+          ls -l sale && sha256sum sale/*
+      - uses: actions/upload-artifact@v4
+        with: { name: Modulo, path: sale }

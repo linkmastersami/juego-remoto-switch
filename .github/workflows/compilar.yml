@@ -1,7 +1,7 @@
 name: Compilar
 on:
   push:
-    branches: [main]
+    branches: [main, chat]
   workflow_dispatch:
 permissions:
   contents: read
