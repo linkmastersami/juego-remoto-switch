@@ -6,8 +6,8 @@ on:
 permissions:
   contents: read
 env:
-  LIBNX: 20cbcfd90567f7bf84df7725f27e345e2164fa6b
-  LIBULTRAHAND: f58503071976881ec8c9c4097a7681fe2343a747
+  COMMIT_LIBNX: 20cbcfd90567f7bf84df7725f27e345e2164fa6b
+  COMMIT_LIBULTRAHAND: f58503071976881ec8c9c4097a7681fe2343a747
 jobs:
   pruebas:
     runs-on: ubuntu-latest
@@ -28,14 +28,14 @@ jobs:
       - name: libnx, la misma versión con la que se probó el proyecto base
         run: |
           git clone -q https://github.com/switchbrew/libnx.git /tmp/libnx
-          cd /tmp/libnx && git checkout -q $LIBNX && make -j$(nproc) >/tmp/libnx.log 2>&1 || { tail -40 /tmp/libnx.log; exit 1; }
+          cd /tmp/libnx && git checkout -q $COMMIT_LIBNX && make -j$(nproc) >/tmp/libnx.log 2>&1 || { tail -40 /tmp/libnx.log; exit 1; }
           cd nx && make install >/dev/null
       - name: libultrahand
         if: matrix.parte == 'Boton'
         run: |
           mkdir -p Source/Boton/lib && git clone -q https://github.com/ppkantorski/libultrahand.git Source/Boton/lib/libultrahand
           git config --global --add safe.directory '*'
-          git -C Source/Boton/lib/libultrahand checkout -q $LIBULTRAHAND
+          git -C Source/Boton/lib/libultrahand checkout -q $COMMIT_LIBULTRAHAND
       - name: Compilar
         run: |
           dkp-pacman -Q | grep -E 'ffmpeg|curl|mesa|minizip|glfw' || true

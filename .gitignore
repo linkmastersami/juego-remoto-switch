@@ -18,3 +18,4 @@ build.nx/
 *.ovl
 *.map
 /Source/Boton/lib/
+/salida/
