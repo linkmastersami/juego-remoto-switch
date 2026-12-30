@@ -1,1 +1,1 @@
-Archivos que baja Juego Remoto - Link Master Games. Código de la versión 7: https://github.com/linkmastersami/juego-remoto-switch/tree/cdd1911bddf6e29365f7bb2fa0c8883c22cc2603
+Archivos que baja Juego Remoto - Link Master Games. Código de la versión 8: https://github.com/linkmastersami/juego-remoto-switch/tree/4d63f28fd1da14c772ec6d96c31dc1ee666ae908
