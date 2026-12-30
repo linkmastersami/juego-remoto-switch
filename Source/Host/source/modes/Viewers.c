@@ -1,8 +1,10 @@
+// Modified by Link Master Games (https://github.com/linkmastersami) on 30 December 2026: frames that wait; see CAMBIOS-LMG.md.
 // Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 #include <string.h>
 #include <stdlib.h>
 #include <stdatomic.h>
 #include "Viewers.h"
+#include "FilaVideo.h"
 #include "OpusAudio.h"
 #include "pcm_accum.h"
 #include "UdpmVideo.h"
@@ -154,12 +156,13 @@ struct Viewer
     u32 inHave;
     u64 lastKeys;
 
-    // one queued AU plus the immutable packet currently being sent.
+    // the queued AUs (consecutive; queuedTicket is the newest one's) plus the immutable packet currently being sent.
     // Ticket counters are protected by lock; input worker lifetime by atomics.
     u64 queuedTicket, sendingTicket, completedTicket, completedNs;
     atomic_bool inputRunning, inputAlive;
     Thread inputThread;
     bool inputStarted;
+    u32 frames, late; // pictures queued, and times it fell too far behind: for the support log
 };
 
 #include "../nxrp_host_budget.h"
@@ -289,7 +292,7 @@ static Mutex g_controlLock; // taken before g_gate and a viewer's lock
 static volatile u64 g_lastFrameTick;
 static u64 g_videoTicket, g_videoWaitTicket;
 static u32 g_videoWaitMask;
-static u64 g_videoResyncNs;
+static u64 g_videoResyncNs, g_videoSubmitNs;
 
 static int ViewerIndex(const Viewer *v)
 {
@@ -392,16 +395,23 @@ bool Viewers_VideoSubmit(const void *data, u32 size, u64 timestamp)
             mutexUnlock(&v->lock);
             continue;
         }
-        if (v->q.count != 0)
+        // The primary is completion-paced. Only a lagging secondary has frames
+        // waiting: never skip a reference then send a dependent P.
+        const bool fits = v->q.size - v->q.used >= 4 + sizeof(header) + size;
+        const FilaQue what = FilaDecide(v->q.count, fits, v->needIdr || v->dropUntilIdr, idr);
+        if (what != Fila_Mete)
         {
-            // The primary is completion-paced. Only a lagging secondary should
-            // reach this bound: never skip a reference then send a dependent P.
+            if (!v->needIdr && !v->dropUntilIdr)
+                v->late++;
             VqClear(&v->q);
             v->queuedTicket = 0;
+        }
+        if (what == Fila_Vacia)
+        {
             v->dropUntilIdr = true;
             resync = true;
         }
-        if ((v->needIdr || v->dropUntilIdr) && !idr)
+        if (what == Fila_Vacia || what == Fila_Tira)
         {
             mutexUnlock(&v->lock);
             continue;
@@ -409,6 +419,7 @@ bool Viewers_VideoSubmit(const void *data, u32 size, u64 timestamp)
         if (VqPush(&v->q, RingOf(i), parts, 2, sizeof(header) + size))
         {
             v->queuedTicket = ticket;
+            v->frames++;
             v->needIdr = v->dropUntilIdr = false;
             mask |= 1u << i;
             condvarWakeOne(&v->cv);
@@ -425,6 +436,7 @@ bool Viewers_VideoSubmit(const void *data, u32 size, u64 timestamp)
     g_lastFrameTick = svcGetSystemTick();
     // Bound exceptional secondary resyncs; never reproduce the age-reset storm.
     const u64 now = armTicksToNs(svcGetSystemTick());
+    g_videoSubmitNs = now;
     if (resync && (!g_videoResyncNs || now - g_videoResyncNs >= 1000000000ULL))
     {
         g_videoResyncNs = now;
@@ -439,7 +451,8 @@ bool Viewers_VideoWaitDelivery(void)
     // next raw capture/VIC/encode to overlap this send; don't wait before capture.
     for (;;)
     {
-        bool pending = false;
+        bool pending = false, behind = false;
+        const u64 since = armTicksToNs(svcGetSystemTick()) - g_videoSubmitNs;
         int winner = -1;
         u64 first = UINT64_MAX;
         for (int i = 0; i < VIEWER_MAX; ++i)
@@ -450,6 +463,7 @@ bool Viewers_VideoWaitDelivery(void)
             mutexLock(&v->lock);
             if (v->streaming && !v->kick)
             {
+                behind |= FilaAguanta(v->q.count, since);
                 if (v->completedTicket >= g_videoWaitTicket && v->completedNs < first)
                 {
                     winner = i;
@@ -459,7 +473,8 @@ bool Viewers_VideoWaitDelivery(void)
             }
             mutexUnlock(&v->lock);
         }
-        if (winner >= 0)
+        // The others go on at the fastest one's pace, but it waits a little for whoever is about to be left behind.
+        if (winner >= 0 && !behind)
         {
             return true;
         }
@@ -1460,6 +1475,7 @@ void Viewers_Attach(Viewer *v, int socket, bool wantAudio, int audioBatching, bo
     v->needIdr = true;
     v->dropUntilIdr = false;
     v->queuedTicket = v->sendingTicket = v->completedTicket = v->completedNs = 0;
+    v->frames = v->late = 0;
     v->streaming = true;
     mutexUnlock(&v->lock);
 
@@ -1487,7 +1503,10 @@ void Viewers_Detach(Viewer *v)
     NqReset(&v->deliveryControl);
     VqClear(&v->q);
     v->queuedTicket = v->sendingTicket = 0;
+    const u32 frames = v->frames, late = v->late;
     mutexUnlock(&v->lock);
+    if (was)
+        NetworkSupportLine("viewer slot %d: %u pictures, too far behind %u times", v->slot, (unsigned)frames, (unsigned)late);
     if (was && atomic_fetch_sub(&g_streamingCount, 1) == 1)
         EndControls(); // nobody is left to serve them
     v->socket = SOCKET_INVALID;
@@ -1516,8 +1535,9 @@ bool Viewers_NextVideo(Viewer *v, const u8 **wire, u32 *wireSize, u32 waitMs)
     const bool ok = VqPop(&v->q, RingOf(index), g_send[index], &len);
     if ((ok))
     {
-        v->sendingTicket = v->queuedTicket;
-        v->queuedTicket = 0;
+        v->sendingTicket = FilaTurno(v->queuedTicket, v->q.count);
+        if (!v->q.count)
+            v->queuedTicket = 0;
     }
     mutexUnlock(&v->lock);
     if (!ok)
