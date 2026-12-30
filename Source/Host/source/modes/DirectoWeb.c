@@ -1,8 +1,10 @@
+// Modified by Link Master Games (https://github.com/linkmastersami) on 29 December 2026: chat; see CAMBIOS-LMG.md.
 // Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
 // Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
 // Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 #include "DirectoWeb.h"
 #include "ClientInput.h"
+#include "Chat.h"
 #include "modes.h"
 #include "../capture.h"
 #include "../net/WebRtc.h"
@@ -63,6 +65,11 @@ typedef struct
     u32 orden;
     u64 oido, avisoMs, homeMs, contadoMs;
     u8 pad[17], toque[5], home;
+
+    // chat
+    bool chatea;
+    u32 chatVisto;
+    u64 chatLibre; // each message takes a second and a half of it, and it may only be six seconds ahead
 } Web;
 static Web *g_webs[VIEWER_MAX]; // each one only touched by its viewer's thread
 
@@ -242,12 +249,45 @@ static void Botones(Web *w, const u8 *d, size_t n)
     Boton(w, d[36]);
     Aplica(w, w->toque, toque, sizeof(toque));
 }
+static void ChatOye(Web *w, const u8 *d, size_t n)
+{
+    const u64 ms = AhoraMs();
+    if (n < 3 || n > 600 || memcmp(d, "m,", 2) || !w->chatea || w->chatLibre > ms + 6000)
+        return;
+    w->chatLibre = (w->chatLibre > ms ? w->chatLibre : ms) + 1500;
+    Chat_Anota(Viewers_Slot(w->v), d + 2, (u32)n - 2);
+}
+static void ChatDice(Web *w, u64 ms)
+{
+    if (!w->chatea)
+    {
+        // The page shows its chat only after this greeting: with an older module there is none.
+        if (!Rtc_Avisa(&w->p, Canal_Chat, "h", ms))
+            return;
+        Chat_Entra();
+        w->chatea = true;
+        w->chatVisto = Chat_Ultimo(); // what was said before it came is not for it
+    }
+    ChatLinea x;
+    if (Chat_Ultimo() == w->chatVisto || !Chat_Sigue(w->chatVisto, &x))
+        return;
+    if (x.de != Viewers_Slot(w->v)) // its own words it already shows
+    {
+        char texto[RTC_AVISO_MAX + 1];
+        npf_snprintf(texto, sizeof(texto), "m,%u,%s\x1f%s", (unsigned)x.id, x.nombre, x.texto);
+        if (!Rtc_Avisa(&w->p, Canal_Chat, texto, ms))
+            return; // too many waiting: later
+    }
+    w->chatVisto = x.id;
+}
 static void Mensaje(void *ctx, RtcCanal canal, const u8 *d, size_t n)
 {
     if (canal == Canal_Home)
         Home(ctx, d, n);
     else if (canal == Canal_Input)
         Botones(ctx, d, n);
+    else if (canal == Canal_Chat)
+        ChatOye(ctx, d, n);
 }
 
 // ================================================================ opening
@@ -417,6 +457,7 @@ static void Conversa(Web *w, u64 ms)
             w->ofrecido = true;
         }
     }
+    ChatDice(w, ms);
     if (!w->manda && ms - w->avisoMs >= 500 && Rtc_Avisa(&w->p, Canal_Input, "control:1", ms))
         w->avisoMs = ms;
     if (w->manda && ms - w->oido > SUELTA_MS)
@@ -508,6 +549,8 @@ void DirectoWeb_Sesion(Viewer *v, int socket)
         else if (Rtc_AvisosListos(&w->p))
             break;
     }
+    if (w->chatea)
+        Chat_Sale();
     w->p.au = NULL; // that picture is the viewer's, and it goes now
     if (!echado)
         Viewers_Detach(v);

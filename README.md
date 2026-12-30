@@ -4,7 +4,7 @@ Comparte tu Nintendo Switch con un amigo y que juegue desde su celular o su PC. 
 
 - **Página para jugar:** https://linkmastersami.github.io/juego-remoto/
 - **App de la Switch** (`switch/Juego-Remoto-LMG.nro`): se actualiza sola desde la rama `publicado`.
-- **Botón flotante** (`switch/.overlays/Juego-Remoto-LMG.ovl`): se abre desde el menú de Ultrahand. Muestra si la sala está abierta y quién juega, y la abre o la cierra (y desconecta a quien esté) con un toque o con **ZL + ZR + −**. Si alguien está jugando pide un segundo toque para cerrar.
+- **Botón flotante** (`switch/.overlays/Juego-Remoto-LMG.ovl`): se abre desde el menú de Ultrahand. Muestra si la sala está abierta y quién juega, y la abre o la cierra (y desconecta a quien esté) con un toque o con **ZL + ZR + −**. Si alguien está jugando pide un segundo toque para cerrar. Mantenerlo presionado, o **ZL + ZR + +**, abre el chat.
 
 Necesita el módulo de OQB Remote Play ya instalado en una Switch con Atmosphère. El botón necesita además nx-ovlloader y Ultrahand.
 

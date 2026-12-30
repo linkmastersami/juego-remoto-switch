@@ -1,3 +1,4 @@
+// Modified by Link Master Games (https://github.com/linkmastersami) on 29 December 2026: chat; see CAMBIOS-LMG.md.
 // Modified by OH! QUÉ BACÁN (https://github.com/ohquebacan) in December 2026 for OQB Remote Play; see CAMBIOS-OQB.md.
 #include <string.h>
 
@@ -5,6 +6,7 @@
 #include "../modes/defines.h"
 #include "../modes/PunchWake.h"
 #include "../modes/Viewers.h"
+#include "../modes/Chat.h"
 #include "../core.h"
 #include "../util.h"
 
@@ -44,7 +46,7 @@ static void StopServer()
 // dataBuf's size just needs to cover the largest input payload any command
 // here actually uses (currently a single u32, 4 bytes) - 32 bytes is
 // generous headroom for anything foreseeable, not a real constraint.
-#define REQUEST_DATA_BUF_SIZE 96
+#define REQUEST_DATA_BUF_SIZE 128 // a chat text takes 124
 
 typedef struct
 {
@@ -252,6 +254,29 @@ static bool HandleCommand(const Request *req)
             return false;
         }
         WriteResponseToTLS(Viewers_ForgetTrusted(key) ? 0 : ERR_IPC_INVALID_REQUEST);
+        return false;
+    }
+    case CMD_CHAT_LEER: {
+        u32 despues = 0;
+        if (!ReadPayload(req, &despues, sizeof(despues)))
+        {
+            WriteResponseToTLS(ERR_IPC_INVSIZE);
+            return false;
+        }
+        ChatLinea linea;
+        _Static_assert(sizeof(linea) <= 0xC0, "it has to fit in the small IPC buffer");
+        Chat_Sigue(despues, &linea);
+        WritePayloadResponseToTLS(0, &linea, sizeof(linea));
+        return false;
+    }
+    case CMD_CHAT_ESCRIBIR: {
+        u8 texto[CHAT_TEXTO];
+        if (!ReadPayload(req, texto, sizeof(texto)))
+        {
+            WriteResponseToTLS(ERR_IPC_INVSIZE);
+            return false;
+        }
+        WriteResponseToTLS(Chat_Escribe(texto, sizeof(texto)) ? 0 : ERR_IPC_INVALID_REQUEST);
         return false;
     }
     default:

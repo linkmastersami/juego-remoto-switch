@@ -1,3 +1,4 @@
+// Modified by Link Master Games (https://github.com/linkmastersami) on 29 December 2026: chat; see CAMBIOS-LMG.md.
 // Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
 // Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
 // Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
@@ -14,8 +15,8 @@
 #define RTC_MTU 1200     // of a picture's packet, header included
 #define RTC_SELLO 10     // what SRTP adds
 #define RTC_REMOTOS 8    // addresses that proved the password and may start the session
-#define RTC_AVISOS 4     // messages of ours that the page has not confirmed yet
-#define RTC_AVISO_MAX 72
+#define RTC_AVISOS 6     // messages of ours that the page has not confirmed yet
+#define RTC_AVISO_MAX 176 // a chat message with its name (modes/Chat.c)
 #define RTC_MUCHOS 60    // packets missed at once from which a complete picture is better
 #define RTC_ANILLO 256   // packets kept for repeats: a third of a second of the best picture. Fewer when there is no memory for them
 
@@ -24,6 +25,7 @@ typedef enum
     Canal_Otro,
     Canal_Home,  // names, keys and goodbyes
     Canal_Input, // buttons
+    Canal_Chat,
     Canal_Total
 } RtcCanal;
 

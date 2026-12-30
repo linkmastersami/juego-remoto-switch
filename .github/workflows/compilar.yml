@@ -17,6 +17,8 @@ jobs:
       - run: g++ -std=c++17 -Wall -o /tmp/q pruebas/qr.cpp Source/Nro/source/UI/qrcodegen.cpp && /tmp/q
       - run: g++ -std=c++17 -Wall -o /tmp/r pruebas/ritmo.cpp && /tmp/r
       - run: g++ -std=c++17 -Wall -o /tmp/o pruebas/orden.cpp && /tmp/o
+      - run: g++ -std=c++17 -Wall -Wextra -o /tmp/c pruebas/chat.cpp && /tmp/c
+      - run: g++ -std=c++17 -Wall -Wextra -o /tmp/t pruebas/teclado.cpp && /tmp/t
   compilar:
     runs-on: ubuntu-latest
     container: devkitpro/devkita64:latest

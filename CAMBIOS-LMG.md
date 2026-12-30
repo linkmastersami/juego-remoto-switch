@@ -2,6 +2,12 @@
 
 Base: OQB Remote Play `1.0.0-beta.2+oqb.9`, commit `604e1b988ee6c3ef93ee4a58e01596342a512fd7` de https://github.com/ohquebacan/NX-Remote-Play
 
+## 1.1.0 · 29 de diciembre de 2026
+
+- `Source/Host/source/modes/Chat.c`, `Chat.h`, `ChatCore.h` y `ChatWire.h` (nuevos), `modes/DirectoWeb.c`, `net/WebRtc.c`, `net/WebRtc.h`, `ipc/ipc.c`: chat entre la consola y quien juega desde la página, por un canal propio de la misma conexión. El módulo guarda en memoria los últimos 16 mensajes y los olvida cuando entra gente nueva a una sala vacía.
+- `Source/Boton/source/panel.hpp` y `teclado.hpp` (nuevos): los mensajes salen en el botón flotante y se contestan desde un panel con respuestas rápidas y teclado.
+- El módulo se compila con `.github/workflows/modulo.yml`: Atmosphère 1.12.3 y el mismo libnx.
+
 ## 1.0.3 · 29 de diciembre de 2026
 
 - `Source/Boton`: el botón abre o cierra la sala en lugar de pausar a los jugadores. Qué hace cada toque está en `orden.hpp` (nuevo) y se prueba en `pruebas/orden.cpp`.

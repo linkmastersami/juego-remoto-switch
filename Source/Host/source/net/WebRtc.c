@@ -1,3 +1,4 @@
+// Modified by Link Master Games (https://github.com/linkmastersami) on 29 December 2026: chat; see CAMBIOS-LMG.md.
 // Copyright (C) 2026 OH! QUÉ BACÁN - https://github.com/ohquebacan
 // Part of OQB Remote Play, based on NX Remote Play by ElectroTamp.
 // Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
@@ -1130,6 +1131,7 @@ static void Dato(RtcPeer *p, u16 stream, u32 ppid, const u8 *d, u32 n, u64 now)
         const RtcCanal c = 12 + l > n                                ? Canal_Otro
                            : l == 4 && !memcmp(d + 12, "home", 4)  ? Canal_Home
                            : l == 5 && !memcmp(d + 12, "input", 5) ? Canal_Input
+                           : l == 4 && !memcmp(d + 12, "chat", 4)  ? Canal_Chat
                                                                      : Canal_Otro;
         if (c != Canal_Otro)
             p->stream[c] = stream, p->abierto[c] = true;

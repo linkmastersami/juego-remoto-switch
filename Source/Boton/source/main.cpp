@@ -8,10 +8,12 @@
 
 #include "modulo.hpp"
 #include "orden.hpp"
+#include "panel.hpp"
 #include "ritmo.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <string>
 #include <sys/stat.h>
@@ -24,6 +26,7 @@ constexpr const char *Folder = "sdmc:/config/juego-remoto", *PositionFile = "sdm
 constexpr int FrameW = 448, FrameH = 128, Edge = 10;
 constexpr u64 Second = 1'000'000'000ULL;
 constexpr u64 RoomKeys = HidNpadButton_ZL | HidNpadButton_ZR | HidNpadButton_Minus;
+constexpr u64 ChatKeys = HidNpadButton_ZL | HidNpadButton_ZR | HidNpadButton_Plus;
 
 std::atomic<bool> g_run{false}, g_dragging{false};
 std::atomic<int> g_x{Edge}, g_y{Edge}, g_w{60}, g_h{44}; // the button, in 1280x720 coordinates
@@ -33,6 +36,13 @@ Modulo::Estado g_state;
 Orden g_order;
 u64 g_answeredAt = 0; // last answer of the module
 std::atomic<bool> g_ask{false};        // a tap: visit the module soon
+std::atomic<bool> g_openChat{false};   // the panel is opened from the screen's own thread
+std::atomic<int> g_hasChat{-1};        // whether the module has a chat, -1 not known yet
+std::atomic<u64> g_noChatUntil{0};
+s64 g_seen = -1;                       // the last chat message already shown, -1 = whatever there is counts as shown
+std::vector<ChatLinea> g_news;         // to be shown one after the other, with g_mutex
+u64 g_newsUntil = 0;
+int g_newsTurn = 0;
 
 u64 Now()
 {
@@ -64,6 +74,36 @@ void Tap()
         return;
     g_ask = true;
     what == Orden::Toque::Abrir ? triggerOnFeedback() : triggerOffFeedback();
+}
+
+bool ReadingNews()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return !g_news.empty();
+}
+void AskForChat()
+{
+    if (g_hasChat == 1)
+        g_openChat = true;
+    else
+        g_noChatUntil = Now() + 5 * Second;
+}
+// Messages that came since the last visit: ours are not news.
+void KeepNews(const Modulo::Charla &chat)
+{
+    if (!chat.contesta)
+        return;
+    g_hasChat = chat.existe;
+    if (!chat.existe)
+        return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_seen >= 0)
+        for (const ChatLinea &line : chat.nuevas)
+            if (line.de != CHAT_CONSOLA)
+                g_news.push_back(line);
+    if (g_news.size() > 4)
+        g_news.erase(g_news.begin() + 1, g_news.end() - 3);
+    g_seen = chat.nuevas.empty() ? std::max<s64>(g_seen < 0 ? chat.ultimo : g_seen, 0) : chat.nuevas.back().id;
 }
 
 void LoadPosition()
@@ -106,7 +146,9 @@ void ModuleThread(void *)
             std::lock_guard<std::mutex> lock(g_mutex);
             order = g_order.porEnviar;
         }
-        const Modulo::Estado now = Modulo::Visitar(order);
+        Modulo::Charla chat;
+        const Modulo::Estado now = Modulo::Visitar(order, g_hasChat != 0, (u32)std::max<s64>(g_seen, 0), chat);
+        KeepNews(chat);
         const bool answer = now.contesta || !now.encendido;
         bool busy;
         {
@@ -137,8 +179,8 @@ void InputThread(void *)
 {
     PadState pad;
     padInitialize(&pad, HidNpadIdType_No1, HidNpadIdType_Handheld);
-    bool touching = false, mine = false, moved = false, keysDone = false;
-    u64 downAt = 0, keysAt = 0;
+    bool touching = false, mine = false, moved = false, keysDone = false, chatDone = false;
+    u64 downAt = 0, keysAt = 0, chatAt = 0;
     int fromX = 0, fromY = 0, startX = 0, startY = 0;
     while (g_run)
     {
@@ -176,7 +218,9 @@ void InputThread(void *)
         {
             if (moved)
                 SavePosition();
-            else if (touch.count == 0 && now - downAt < Second / 2)
+            else if (touch.count == 0 && (now - downAt >= Second / 2 || ReadingNews()))
+                AskForChat(); // held without moving it, or a tap on a message
+            else if (touch.count == 0)
                 Tap();
             g_dragging = false;
         }
@@ -192,6 +236,15 @@ void InputThread(void *)
         }
         else
             keysAt = 0, keysDone = false;
+        if ((padGetButtons(&pad) & ChatKeys) == ChatKeys)
+        {
+            if (!chatAt)
+                chatAt = now;
+            if (!chatDone && now - chatAt > 6 * Second / 10)
+                chatDone = true, AskForChat();
+        }
+        else
+            chatAt = 0, chatDone = false;
         svcSleepThread(25'000'000);
     }
 }
@@ -216,9 +269,19 @@ public:
     {
         Modulo::Estado state;
         Orden order;
+        ChatLinea line = {};
         u64 answered;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
+            // Each message stays ten seconds, or five when there are more waiting.
+            if (!g_news.empty() && g_newsUntil && Now() > g_newsUntil - (g_news.size() > 1 ? 5 * Second : 0))
+                g_news.erase(g_news.begin()), g_newsUntil = 0;
+            if (!g_news.empty())
+            {
+                if (!g_newsUntil)
+                    g_newsUntil = Now() + 10 * Second, ++g_newsTurn;
+                line = g_news.front();
+            }
             state = g_state, answered = g_answeredAt, order = g_order;
         }
         const u64 now = Now(), ms = now / 1'000'000;
@@ -238,7 +301,9 @@ public:
         tsl::Color color = Gray;
         std::string text;
         bool alert = false; // stays wide: it is waiting for something
-        if (!answered)
+        if (now < g_noChatUntil)
+            text = g_hasChat == 0 ? "Chat: reinicia la consola" : "Chat: espera un momento", color = Amber, alert = true;
+        else if (!answered)
             text = "Buscando…";
         else if (!state.encendido)
             text = "Juego remoto apagado";
@@ -258,9 +323,18 @@ public:
             text = "Sala abierta", color = Purple;
 
         const bool wide = alert || g_dragging || now < g_wideUntil;
-        constexpr int font = 20, height = 44;
-        const int textW = wide ? (int)renderer->getTextDimensions(text, false, font).first : 0;
-        const int width = std::min(wide ? 50 + textW + 18 : height, FrameW);
+        constexpr int font = 20, round = 44;
+        if (line.id && m_newsTurn != g_newsTurn)
+        {
+            m_newsTurn = g_newsTurn;
+            m_words = Panel::Parte(renderer, std::string(line.texto, Panel::Largo(line.texto, sizeof(line.texto))), font, FrameW - 36, 3);
+        }
+        const bool news = line.id != 0;
+        if (news)
+            text = Short(Panel::Quien(line), 20) + " dice:", color = Purple;
+        const int textW = wide || news ? (int)renderer->getTextDimensions(text, false, font).first : 0;
+        const int width = news ? FrameW : std::min(wide ? 50 + textW + 18 : round, FrameW);
+        const int height = news ? round + 26 * (int)m_words.size() + 4 : round;
         g_w = width, g_h = height;
         // Keep the whole button on the screen even when it grows.
         const int x = std::clamp(g_x.load(), Edge, 1280 - Edge - width), y = std::clamp(g_y.load(), Edge, 720 - Edge - height);
@@ -272,17 +346,19 @@ public:
                                   std::min<int>(layerY * 3 / 2, tsl::cfg::ScreenHeight - tsl::cfg::LayerHeight));
             m_layerX = layerX, m_layerY = layerY, m_placedAt = now;
         }
-        const int left = x - layerX, top = y - layerY, cx = left + height / 2, cy = top + height / 2;
+        const int left = x - layerX, top = y - layerY, cx = left + round / 2, cy = top + round / 2;
 
         renderer->fillScreen(tsl::Color(0, 0, 0, 0));
-        renderer->drawRoundedRectSingleThreaded(left, top, width, height, height / 2 - 1, Background);
+        renderer->drawRoundedRectSingleThreaded(left, top, width, height, round / 2 - 1, Background);
         renderer->drawCircle(cx, cy, 14, true, color);
         if (count > 1)
             renderer->drawString(std::to_string(count), false, cx - 5, cy + 7, font, Background);
         else if (count == 0)
             renderer->drawCircle(cx, cy, 8, true, Background);
-        if (wide)
-            renderer->drawString(text, false, left + 50, cy + 7, font, White);
+        if (wide || news)
+            renderer->drawString(text, false, left + 50, cy + 7, font, news ? Purple : White);
+        for (size_t i = 0; news && i < m_words.size(); ++i)
+            renderer->drawString(m_words[i], false, left + 18, top + round + 18 + 26 * (int)i, font, White);
     }
     void layout(u16, u16, u16, u16) override
     {
@@ -296,6 +372,8 @@ public:
 private:
     int m_layerX = -1, m_layerY = -1;
     u64 m_placedAt = 0;
+    int m_newsTurn = 0;
+    std::vector<std::string> m_words;
 };
 
 class ButtonGui : public tsl::Gui
@@ -331,6 +409,13 @@ public:
     }
     void update() override
     {
+        if (g_openChat.exchange(false))
+        {
+            isRendering = false;
+            leventSignal(&renderingStopEvent);
+            Panel::Relanza("-chat");
+            return;
+        }
         // The slow, cheap drawing starts after the first frames.
         if (m_frames < 3 && ++m_frames == 3)
         {
@@ -375,6 +460,14 @@ int main(int argc, char **argv)
     ult::currentHeapSize = ult::getCurrentHeapSize();
     ult::expandedMemory = ult::currentHeapSize >= ult::OverlayHeapSize::Size_8MB;
     ult::limitedMemory = ult::currentHeapSize == ult::OverlayHeapSize::Size_4MB;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string arg = argv[i];
+        if (arg == "-chat")
+            return tsl::loop<Panel::Overlay>(argc, argv);
+        if (arg == "-visto" && i + 1 < argc)
+            g_seen = std::strtoll(argv[i + 1], nullptr, 10);
+    }
     ult::DefaultFramebufferWidth = FrameW;
     ult::DefaultFramebufferHeight = FrameH;
     overlayModes.insert(ModeName); // a mode that stays on the screen: the library neither takes the controls nor hides it
