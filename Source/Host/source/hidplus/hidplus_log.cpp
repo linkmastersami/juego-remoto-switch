@@ -18,5 +18,12 @@ int printToFile(const char *myString)
     // the support file; that is where a "the controller picker keeps coming back" report can be read
     if (std::strstr(myString, "LocalMirror") != nullptr && std::strstr(myString, "probe") == nullptr)
         UnifiedSupportLine(myString);
+    // Link Master Games, 29 December 2026: a pad that the console refuses is written down too, only the first times.
+    static int refused = 0;
+    if ((std::strstr(myString, "Failed connecting") || std::strstr(myString, "Fatal Error while updating") || std::strstr(myString, "Controller recovered")) && refused < 12)
+    {
+        ++refused;
+        UnifiedSupportLine(myString);
+    }
     return 0;
 }
