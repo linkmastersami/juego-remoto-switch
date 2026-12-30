@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "ipc.h"
+#include "HostProtocol/ModuloWire.h"
 
 
 static Service hostService;
@@ -72,6 +73,12 @@ Result NxRemotePlayGetHostingState(HostingSnapshot *out)
     if (R_SUCCEEDED(rc))
         *out = snapshot;
     return rc;
+}
+
+bool NxRemotePlayModuloAlDia()
+{
+    u32 numero = 0;
+    return R_SUCCEEDED(serviceDispatchOut(&hostService, CMD_LMG_MODULO, numero)) && numero >= LMG_MODULO;
 }
 
 Result NxRemotePlayRequestNewCode()

@@ -33,6 +33,13 @@ static inline uint64_t FilaTurno(uint64_t ultimo, uint32_t quedan)
 {
     return ultimo - quedan;
 }
+// The least time between two complete pictures asked for because somebody lost the thread. The request is repeated until that viewer has
+// one: forgetting it left the screen frozen until the browser itself complained, three seconds later. A viewer that keeps falling behind
+// asks less often, because everybody pays for a complete picture.
+static inline uint64_t FilaPausa(uint32_t seguidas)
+{
+    return 300000000ULL << (seguidas < 3 ? seguidas : 3); // 0.3, 0.6, 1.2 and 2.4 s
+}
 static inline bool FilaAguanta(uint32_t esperan, uint64_t desdeUltimoNs)
 {
     return esperan >= FILA_ATRASO && desdeUltimoNs < FILA_ESPERA_NS;

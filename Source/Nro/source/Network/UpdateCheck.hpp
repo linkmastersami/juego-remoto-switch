@@ -31,6 +31,7 @@ std::string Latest();
 int Percent();
 // A file other than the app changed and works after restarting the console.
 bool NeedsConsoleRestart();
+void ModuleIsOld(); // the one running is from before this app: the restart is still missing
 // Cancels a running check and waits for its thread (the app is exiting).
 void Join();
 // After Join() and with the RomFS closed: the new app takes the place of this one. False when there was nothing to do or it failed.

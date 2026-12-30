@@ -285,6 +285,10 @@ int Percent()
     return g_percent;
 }
 
+void ModuleIsOld()
+{
+    g_restart = true;
+}
 bool NeedsConsoleRestart()
 {
     return g_restart;

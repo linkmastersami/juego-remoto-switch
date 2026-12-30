@@ -7,6 +7,7 @@
 #include "../modes/PunchWake.h"
 #include "../modes/Viewers.h"
 #include "../modes/Chat.h"
+#include "../modes/ModuloWire.h"
 #include "../core.h"
 #include "../util.h"
 
@@ -254,6 +255,11 @@ static bool HandleCommand(const Request *req)
             return false;
         }
         WriteResponseToTLS(Viewers_ForgetTrusted(key) ? 0 : ERR_IPC_INVALID_REQUEST);
+        return false;
+    }
+    case CMD_LMG_MODULO: {
+        const u32 numero = LMG_MODULO;
+        WritePayloadResponseToTLS(0, &numero, sizeof(numero));
         return false;
     }
     case CMD_CHAT_LEER: {

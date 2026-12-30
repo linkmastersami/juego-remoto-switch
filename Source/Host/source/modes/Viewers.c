@@ -293,6 +293,7 @@ static volatile u64 g_lastFrameTick;
 static u64 g_videoTicket, g_videoWaitTicket;
 static u32 g_videoWaitMask;
 static u64 g_videoResyncNs, g_videoSubmitNs;
+static u32 g_videoResyncs; // in a row, with less than five seconds between them
 
 static int ViewerIndex(const Viewer *v)
 {
@@ -409,10 +410,10 @@ bool Viewers_VideoSubmit(const void *data, u32 size, u64 timestamp)
         if (what == Fila_Vacia)
         {
             v->dropUntilIdr = true;
-            resync = true;
         }
         if (what == Fila_Vacia || what == Fila_Tira)
         {
+            resync = true; // on every frame until it has its complete picture
             mutexUnlock(&v->lock);
             continue;
         }
@@ -437,8 +438,10 @@ bool Viewers_VideoSubmit(const void *data, u32 size, u64 timestamp)
     // Bound exceptional secondary resyncs; never reproduce the age-reset storm.
     const u64 now = armTicksToNs(svcGetSystemTick());
     g_videoSubmitNs = now;
-    if (resync && (!g_videoResyncNs || now - g_videoResyncNs >= 1000000000ULL))
+    const u64 last = now - g_videoResyncNs;
+    if (resync && (!g_videoResyncNs || last >= FilaPausa(g_videoResyncs)))
     {
+        g_videoResyncs = g_videoResyncNs && last < 5000000000ULL ? g_videoResyncs + 1 : 0;
         g_videoResyncNs = now;
         NxrpVideo_RequestKeyframe();
     }

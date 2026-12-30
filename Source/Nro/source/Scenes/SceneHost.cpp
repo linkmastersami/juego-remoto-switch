@@ -497,6 +497,17 @@ void SondearSala(bool hold)
     last = now;
     if (!g_hostingConnected)
         g_hostingConnected = R_SUCCEEDED(NxRemotePlayConnect());
+    static bool asked = false;
+    if (g_hostingConnected && !asked)
+    {
+        asked = true;
+        if (!NxRemotePlayModuloAlDia())
+        {
+            Network::UpdateCheck::ModuleIsOld();
+            NxRemotePlayClose();
+            g_hostingConnected = R_SUCCEEDED(NxRemotePlayConnect());
+        }
+    }
     HostingSnapshot fresh = {};
     if (g_hostingConnected && R_SUCCEEDED(NxRemotePlayGetHostingState(&fresh)))
     {
@@ -661,7 +672,7 @@ void CabeceraRed(const char *title)
 }
 void CabeceraSala(const char *title)
 {
-    if (!g_sala.module)
+    if (!g_sala.module || Network::UpdateCheck::NeedsConsoleRestart())
         Cabecera(title, L("Falta reiniciar", "Restart needed"), Dorado);
     else if (!SalaEncendida())
         Cabecera(title, L("Sala cerrada", "Room closed"), Gris);

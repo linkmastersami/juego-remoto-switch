@@ -19,7 +19,8 @@ jobs:
       - run: g++ -std=c++17 -Wall -o /tmp/o pruebas/orden.cpp && /tmp/o
       - run: g++ -std=c++17 -Wall -Wextra -o /tmp/c pruebas/chat.cpp && /tmp/c
       - run: g++ -std=c++17 -Wall -Wextra -o /tmp/t pruebas/teclado.cpp && /tmp/t
-      - run: g++ -std=c++17 -Wall -Wextra -o /tmp/f pruebas/fila.cpp && /tmp/f
+      - run: python3 pruebas/fila.py
+      - run: cmp Source/Host/source/modes/ModuloWire.h Source/Nro/source/HostProtocol/ModuloWire.h
   compilar:
     runs-on: ubuntu-latest
     container: devkitpro/devkita64:latest

@@ -20,6 +20,8 @@ extern "C"
     // feature, on by default) instead of the NRO doing its own independent
     // REGISTER networking. NxRemotePlayRequestNewCode is the manual-refresh button.
     Result NxRemotePlayGetHostingState(HostingSnapshot *out);
+    // Whether the module that is running is this app's (ModuloWire.h). An older one closes the session: connect again after a false.
+    bool NxRemotePlayModuloAlDia();
     Result NxRemotePlayRequestNewCode();
 
     // Turns the sysmodule's "connect anytime" background feature fully

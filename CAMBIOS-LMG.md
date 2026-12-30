@@ -2,6 +2,12 @@
 
 Base: OQB Remote Play `1.0.0-beta.2+oqb.9`, commit `604e1b988ee6c3ef93ee4a58e01596342a512fd7` de https://github.com/ohquebacan/NX-Remote-Play
 
+## 1.1.2 · 30 de diciembre de 2026
+
+- `Source/Host/source/modes/Viewers.c` y `FilaVideo.h`: si una pantalla pierde el hilo, la petición de una imagen completa se repite hasta que la recibe. Antes se olvidaba si la otra acababa de pedir una, y quedaba congelada unos tres segundos.
+- `ModuloWire.h` (nuevo), `ipc/ipc.c`, `Source/Nro`: la app pregunta qué módulo está corriendo y sigue avisando «Falta reiniciar» hasta que la consola se reinicie.
+- `pruebas/fila.py` y `fila.c`: la prueba usa el código real de `Viewers.c` y comprueba que con el de la 1.1.0 sale la falla.
+
 ## 1.1.1 · 30 de diciembre de 2026
 
 - `Source/Host/source/modes/Viewers.c` y `FilaVideo.h` (nuevo): con dos o tres pantallas a la vez, la que se atrasaba un cuadro perdía la imagen hasta el siguiente cuadro completo, y se turnaban. Ahora guarda en orden hasta 8 cuadros y el codificador la espera un momento (34 ms como mucho). Se prueba en `pruebas/fila.cpp`. El registro anota cuántas veces se atrasó cada pantalla.
