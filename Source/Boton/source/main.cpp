@@ -199,7 +199,7 @@ public:
         {
             if (!viewer.present)
                 continue;
-            std::string who(viewer.name, strnlen(viewer.name, sizeof(viewer.name)));
+            std::string who(viewer.name, std::find(viewer.name, viewer.name + sizeof(viewer.name), '\0'));
             who = who.empty() ? "Jugador" : Short(who, 14);
             if (!count++)
                 name = who;
