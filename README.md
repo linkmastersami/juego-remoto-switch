@@ -14,6 +14,7 @@ Los cambios están en [CAMBIOS-LMG.md](CAMBIOS-LMG.md) y [CAMBIOS-OQB.md](CAMBIO
 
 - NX Remote Play, de ElectroTamp, y OQB Remote Play, de OH! QUÉ BACÁN (GPL-2.0).
 - [libultrahand](https://github.com/ppkantorski/libultrahand), de ppkantorski, y libtesla, de WerWolv (GPL-2.0).
+- [QR Code generator library](https://github.com/nayuki/QR-Code-generator), de Project Nayuki (MIT).
 - [Status Monitor Overlay](https://github.com/ppkantorski/Status-Monitor-Overlay), de masagrator y ppkantorski (GPL-2.0): de ahí viene la forma de dejar un aviso sobre el juego sin quitarle los controles.
 
 Todo se comparte con la misma licencia, [GPL-2.0](LICENSE), y sin garantía.

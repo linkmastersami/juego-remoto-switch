@@ -8,6 +8,7 @@
 #include "../Network/ConnectorMedia.hpp"
 #include "../Network/LogExport.hpp"
 #include "../Network/UpdateCheck.hpp"
+#include "Enlace.hpp"
 #include "../Network/Announcements.hpp"
 #include "../Network/ViewerName.hpp"
 #include "../Network/DeviceId.hpp"
@@ -980,17 +981,43 @@ void RenderConnect()
 }
 
 // ---- Compartir esta Switch ----
+// The room's QR code: a white card with its four empty squares around, which readers need.
+void CodigoSala(const std::string &id, const std::string &password, float x, float y)
+{
+    static std::string shown;
+    static std::vector<bool> squares;
+    static int side = 0;
+    if (shown != id + password)
+    {
+        const auto qr = Enlace::Codigo(id, password);
+        side = qr.getSize();
+        squares.assign(side * side, false);
+        for (int row = 0; row < side; ++row)
+            for (int column = 0; column < side; ++column)
+                squares[row * side + column] = qr.getModule(column, row);
+        shown = id + password;
+    }
+    constexpr int size = 5, margin = 4 * size;
+    Caja(x, y, side * size + 2 * margin, side * size + 2 * margin, 12, Blanco);
+    for (int row = 0; row < side; ++row)
+        for (int column = 0; column < side; ++column)
+            if (squares[row * side + column])
+                Caja(x + margin + column * size, y + margin + row * size, size, size, 0, Hex(0x08060B));
+}
 void RenderHost()
 {
     const bool on = SalaEncendida(), open = SalaAbierta(), broken = !g_sala.module,
                failed = !broken && g_sala.now.state == HostingState_Error && !open;
     CabeceraSala(L("COMPARTIR ESTA SWITCH", "SHARE THIS SWITCH"));
     Ficha(56, 92, 1168, 250, 960, 190, 260, open);
-    Foto(open ? "consola" : "consola_apagada", 830, 112);
     if (open)
-        for (int slot = 0; slot < VIEWER_INFO_SLOTS; ++slot)
-            if (g_sala.viewers[slot].present)
-                Foto("consola_" + std::to_string(slot + 1), 830, 112);
+    {
+        CodigoSala(g_sala.now.id, g_sala.now.password, 995, 114);
+        Letrero(L("O escanea este código", "Or scan this code"), 858, 144, 18, Blanco, 1);
+        Letrero(L("con el celular", "with a phone"), 858, 170, 18, Blanco, 1);
+    }
+    else
+        Foto("consola_apagada", 830, 112);
 
     const char *title = broken   ? L("FALTA REINICIAR", "RESTART NEEDED")
                         : !on    ? L("SALA CERRADA", "ROOM CLOSED")
@@ -1023,7 +1050,7 @@ void RenderHost()
 
     if (on && !broken && !open && !failed)
         Girando(706, 252, 20);
-    if (Boton("sala", on ? L("Cerrar sala", "Close room") : L("Abrir sala", "Open room"), 1010, 304, 250, on ? Tono::Borde : Tono::Lleno))
+    if (Boton("sala", on ? L("Cerrar sala", "Close room") : L("Abrir sala", "Open room"), open ? 858 : 1010, open ? 240 : 304, open ? 220 : 250, on ? Tono::Borde : Tono::Lleno))
         EncenderSala(!on);
 
     for (int slot = 0; slot < VIEWER_INFO_SLOTS; ++slot)
