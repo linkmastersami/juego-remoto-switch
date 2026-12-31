@@ -58,7 +58,11 @@ inline Resultado Resume(const std::vector<Eco> &ecos)
         llegadas.push_back(e.volvio);
     }
     if (ms.empty())
+    {
+        if (r.mandados >= 60)
+            r.nota = Nota::Mala;
         return r;
+    }
     std::sort(ms.begin(), ms.end());
     std::sort(llegadas.begin(), llegadas.end());
     // the smallest value that has at least that part of them at or under it
