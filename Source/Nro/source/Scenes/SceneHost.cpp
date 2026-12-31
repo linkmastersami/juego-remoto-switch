@@ -7,6 +7,7 @@
 #include "../Network/RendezvousClient.hpp"
 #include "../Network/ConnectorMedia.hpp"
 #include "../Network/LogExport.hpp"
+#include "../Network/Medicion.hpp"
 #include "../Network/UpdateCheck.hpp"
 #include "Enlace.hpp"
 #include "../Network/Announcements.hpp"
@@ -42,6 +43,7 @@ enum class Page
 {
     Home,
     Connect,
+    Medir, // the delay to another console
     Host,
     Settings, // your name, server, patches, logs and version
     Viewers,  // one player of the room
@@ -592,6 +594,10 @@ void Volver()
     case Page::Viewers:
         Ir(Page::Host, (std::string("puesto") + std::to_string(g_puesto)).c_str());
         break;
+    case Page::Medir:
+        Network::Medicion::Para();
+        Ir(Page::Connect, "medir");
+        break;
     case Page::Host:
         Ir(Page::Home, "compartir");
         break;
@@ -895,16 +901,16 @@ void RenderConnect()
     if (joining)
     {
         const std::string step = Tr(Connector::GetStatusText());
-        Girando(102, 440, 11);
-        Linea(step.empty() ? L("Conectando…", "Connecting…") : step, 126, 440, 17, 600);
+        Girando(102, 424, 11);
+        Linea(step.empty() ? L("Conectando…", "Connecting…") : step, 126, 424, 17, 600);
     }
     else if (state == State::Error)
-        Parrafo(Tr(Connector::GetErrorMessage()), 90, 428, 16, 640, Rojo);
+        Parrafo(Tr(Connector::GetErrorMessage()), 90, 412, 16, 640, Rojo);
     else
-        Linea(L("Toca las casillas para escribir. No hace falta usar mayúsculas.", "Tap the boxes to type. Capitals are not needed."), 90, 440, 16, 640, Gris);
+        Linea(L("Toca las casillas para escribir. No hace falta usar mayúsculas.", "Tap the boxes to type. Capitals are not needed."), 90, 424, 16, 640, Gris);
 
     // One name for both, so the focus stays on the button while it changes.
-    if (Boton("entrar", joining ? L("Cancelar", "Cancel") : L("Entrar", "Join"), 250, 520, 320, joining ? Tono::Peligro : Tono::Lleno))
+    if (Boton("entrar", joining ? L("Cancelar", "Cancel") : L("Entrar", "Join"), 250, 498, 320, joining ? Tono::Peligro : Tono::Lleno))
     {
         if (joining)
             Connector::Disconnect();
@@ -922,8 +928,17 @@ void RenderConnect()
             Entrar(connectSessionId, connectPassword);
     }
     const bool complete = std::strlen(connectSessionId) == 5 && std::strlen(connectPassword) == 5;
-    if (Boton("guardar", L("Guardar", "Save"), 562, 520, 260, Tono::Borde, complete && !joining))
+    if (Boton("guardar", L("Guardar", "Save"), 562, 498, 260, Tono::Borde, complete && !joining))
         GuardarConsola();
+    if (Boton("medir", L("Medir el enlace entre las dos consolas", "Measure the link between both consoles"), 391, 574, 602, Tono::Borde, complete && !joining))
+    {
+        if (Connector::GetState() != State::Idle)
+            Connector::Disconnect();
+        WriteLastJoinToSd();
+        Network::Medicion::Empieza(connectSessionId, connectPassword);
+        Ir(Page::Medir, "otravez");
+        return;
+    }
 
     // Saved consoles. The x asks once more before it removes one.
     static Lista list;
@@ -989,6 +1004,81 @@ void RenderConnect()
         focus("entrar");
     }
     Pie(id.ring || key.ring ? L("Escribir", "Type") : L("Elegir", "Select"));
+}
+
+// ---- Medir el enlace ----
+std::string Ms(double v)
+{
+    char a[24];
+    std::snprintf(a, sizeof(a), v < 10 ? "%.1f ms" : "%.0f ms", v);
+    return a;
+}
+void RenderMedir()
+{
+    using Network::Medicion::Falla;
+    using Network::Medicion::Paso;
+    const auto e = Network::Medicion::Mira();
+    const bool working = e.paso == Paso::Buscando || e.paso == Paso::Enlazando || e.paso == Paso::Midiendo;
+    CabeceraRed(L("MEDIR EL ENLACE", "MEASURE THE LINK"));
+    Ficha(56, 92, 1168, 530, 900, 190, 240);
+    Letrero(L("DE CONSOLA A CONSOLA", "CONSOLE TO CONSOLE"), 90, 144, 56, Blanco, 0, Letra::Titulo, 1);
+    if (e.paso == Paso::Error)
+        Parrafo(e.falla == Falla::Nadie     ? L("Nadie respondió con ese ID y clave. Revisa que la sala siga abierta en la otra Switch.",
+                                                "Nobody answered that ID and password. Check that the room is open on the other Switch.")
+                : e.falla == Falla::Llena   ? L("Esa sala está llena. Saquen a un jugador y vuelve a intentarlo.", "That room is full.")
+                : e.falla == Falla::Vieja   ? L("La otra Switch tiene una versión que todavía no sabe medir. Instálale esta misma y reiníciala.",
+                                                "The other Switch has a version that cannot measure yet. Install this one there and restart it.")
+                : e.falla == Falla::Cerrado ? L("No hay camino directo entre las dos redes. Prueba otra vez o con otro internet.",
+                                                "There is no direct way between the two networks. Try again, or with another connection.")
+                                            : L("El enlace se cortó antes de terminar. Vuelve a intentarlo.", "The link ended too early. Try again."),
+                90, 210, 20, 1090, Rojo);
+    else if (e.paso == Paso::Buscando || e.paso == Paso::Enlazando)
+    {
+        Girando(104, 216, 11);
+        Letrero(e.paso == Paso::Buscando ? L("Buscando la otra Switch…", "Looking for the other Switch…") : L("Abriendo el enlace…", "Opening the link…"), 130, 216, 20);
+    }
+    else
+    {
+        const auto &r = e.r;
+        if (e.paso == Paso::Midiendo)
+        {
+            Letrero(L("Midiendo 30 segundos. No cierres ninguna de las dos consolas.", "Measuring for 30 seconds. Keep both consoles on."), 90, 196, 18);
+            Caja(90, 218, 1100, 8, 4, Hex(0xFFFFFF, .12f));
+            if (e.avance > .01f)
+                Caja(90, 218, 1100 * e.avance, 8, 4, Lima);
+        }
+        else
+        {
+            const bool good = r.nota == Medida::Nota::Buena, fair = r.nota == Medida::Nota::Regular;
+            Letrero(good   ? L("Buen enlace: vale la pena seguir con Smash.", "Good link.")
+                    : fair ? L("Enlace regular: puede jugarse, pero se sentirá algo de retraso.", "Fair link: some delay will be felt.")
+                           : L("Enlace difícil: Smash probablemente se sentirá lento o se cortará.", "Poor link: a fighting game will likely suffer."),
+                    90, 204, 22, good ? Verde : fair ? Dorado : Rojo);
+        }
+        const auto box = [](int i, const char *name, const std::string &value, const char *detail) {
+            const float x = 90 + (float)(i % 3) * 374, y = 250 + (float)(i / 3) * 124;
+            Tarjeta(x, y, 352, 110);
+            Letrero(name, x + 22, y + 26, 16, Gris);
+            Letrero(value, x + 22, y + 58, 30);
+            Linea(detail, x + 22, y + 90, 14.5f, 312, Gris);
+        };
+        char lost[24], frames[24];
+        std::snprintf(lost, sizeof(lost), "%.1f %%", r.Perdida());
+        std::snprintf(frames, sizeof(frames), "%.1f", r.Cuadros());
+        box(0, L("Ida y vuelta", "Round trip"), Ms(r.medio), L("Lo normal", "Typical"));
+        box(1, L("En los peores momentos", "At its worst"), Ms(r.p95), L("95 de cada 100 tardan esto o menos", "95 of 100 take this or less"));
+        box(2, L("Perdidos", "Lost"), lost, L("Paquetes que no volvieron", "Packets that never came back"));
+        box(3, L("Retraso de ida", "One way"), frames, L("Cuadros de juego, aproximado", "Game frames, approximate"));
+        box(4, L("Variación", "Jitter"), Ms(r.brinco), L("Cambio entre un paquete y otro", "Change between packets"));
+        box(5, L("Pausa más larga", "Longest pause"), Ms(r.hueco), e.enCasa ? L("Las dos están en la misma red", "Both are on the same network") : L("Enlace por internet", "Link through the internet"));
+    }
+    if (Boton("otravez", working ? L("Cancelar", "Cancel") : L("Medir otra vez", "Measure again"), 640, 562, 340, working ? Tono::Peligro : Tono::Lleno))
+    {
+        if (working)
+            return Volver();
+        Network::Medicion::Empieza(connectSessionId, connectPassword);
+    }
+    Pie(L("Elegir", "Select"));
 }
 
 // ---- Compartir esta Switch ----
@@ -1997,6 +2087,9 @@ void scenes::Host()
         break;
     case Page::Connect:
         RenderConnect();
+        break;
+    case Page::Medir:
+        RenderMedir();
         break;
     case Page::Host:
         RenderHost();

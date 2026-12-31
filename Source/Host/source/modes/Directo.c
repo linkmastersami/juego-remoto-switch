@@ -3,6 +3,7 @@
 // Free software under the GNU GPL version 2 (see LICENSE). Copies and modified versions must keep this notice.
 #include "Directo.h"
 #include "DirectoWeb.h"
+#include "MedidaWire.h"
 #include "modes.h"
 #include "PunchProbe.h"
 #include "../net/Cifra.h"
@@ -65,6 +66,7 @@ typedef struct
     char tipo[12], yo[NUMERO + 1];
     u32 hora;
     bool cambia; // its internet uses a different port for every destination
+    bool mide;   // it only comes to measure the way (MedidaWire.h)
     u8 publica[65];
     // A browser's letter has these instead of the key.
     bool esWeb;
@@ -242,6 +244,8 @@ static bool LeeCarta(const char *texto, size_t n, Carta *c)
         {
             if (!strcmp(k, "cambia"))
                 c->cambia = Mira(&t) == 't';
+            else if (!strcmp(k, "mide"))
+                c->mide = Mira(&t) == 't';
             bien = Salta(&t);
         }
         if (!bien)
@@ -826,7 +830,8 @@ typedef struct
     u64 mayor, vistos[REPETICIONES / 64];
     Entrada suyas[ENTRADAS];
     int nSuyas;
-    bool cambia, abierto, elegido, respondio;
+    bool cambia, abierto, elegido, respondio, mide;
+    u32 ecos;
     atomic_bool cerrado;
     int por;
     atomic_ullong camino; // ip << 32 | port, both in network order
@@ -1081,6 +1086,13 @@ static void Trata(Tunel *t, int por, struct sockaddr_in de, u8 *p, size_t n)
         break;
     case Recibido:
         LlegaRecibido(t, cuerpo, n);
+        break;
+    case MEDIDA_ECO:
+        if (t->mide && n >= 4 && n <= MEDIDA_MAX)
+        {
+            Manda(t, por, de, MEDIDA_VUELTA, cuerpo, n);
+            t->ecos++;
+        }
         break;
     case Cierra:
         atomic_store(&t->cerrado, true);
@@ -1645,6 +1657,26 @@ static int EntraWeb(Viewer *v, Invitado *g)
     return DIRECTO_WEB + slot;
 }
 
+// A guest that only measures: returns its packets as they arrive, until it leaves. This place's own thread waits on the socket, so
+// nothing is added to the delay, and no picture is ever asked for.
+static void Mide(Tunel *t, Viewer *v)
+{
+    const u64 desde = AhoraUs();
+    while (!atomic_load(&t->cerrado) && !Viewers_Kicked(v) && atomic_load(&g_sirve) && AhoraUs() - desde < MEDIDA_TOPE_S * 1000000ull)
+    {
+        struct pollfd p = {t->s, POLLIN, 0};
+        if (bsdPoll(&p, 1, 20) < 0)
+            svcSleepThread(5000000);
+        Bombea(t);
+    }
+    for (int i = 0; i < 3 && !atomic_load(&t->cerrado); i++)
+    {
+        Manda(t, t->s, Camino(t), Cierra, NULL, 0);
+        svcSleepThread(15000000);
+    }
+    NetworkSupportLine("direct: measured the way to a guest (%u packets returned, %u s)", (unsigned)t->ecos, (unsigned)((AhoraUs() - desde) / 1000000));
+}
+
 int Directo_Entra(Viewer *v)
 {
     const int slot = Viewers_Slot(v);
@@ -1664,6 +1696,7 @@ int Directo_Entra(Viewer *v)
     mutexInit(&t->m);
     t->ventana = 32, t->umbral = VENTANA_MANDA, t->srtt = 100, t->varia = 50, t->minimo = 1000;
     t->suVentana = VENTANA_MANDA;
+    t->mide = g->carta.mide;
     t->nSuyas = g->carta.entradas;
     memcpy(t->suyas, g->carta.entrada, sizeof(t->suyas));
     randomGet(azar, sizeof(azar));
@@ -1678,7 +1711,7 @@ int Directo_Entra(Viewer *v)
     const int n = MiraDesdeFuera(t->s, &t->cambia, mias);
     const u32 hora = g->carta.hora + (u32)((AhoraUs() - g->llego) / 1000000);
     static u8 sellada[VIEWER_MAX][sizeof(g->respuesta)];
-    const u32 largo = EscribeCarta(&g->codigo, "aqui", yo, g->carta.yo, hora, t->cambia, publica, "", mias, n, sellada[slot], sizeof(sellada[slot]));
+    const u32 largo = EscribeCarta(&g->codigo, "aqui", yo, g->carta.yo, hora, t->cambia, publica, t->mide ? ",\"mide\":true" : "", mias, n, sellada[slot], sizeof(sellada[slot]));
     mutexLock(&g_turno);
     memcpy(g->respuesta, sellada[slot], largo);
     g->largo = largo;
@@ -1694,6 +1727,12 @@ int Directo_Entra(Viewer *v)
     static const char *const Vias[] = {"the same network", "its router", "another way"};
     NetworkSupportLine("direct: guest connected through %s (answer ready in %u ms, tunnel in %u ms)", Vias[t->via], listo,
                        (unsigned)((AhoraUs() - desde) / 1000));
+    if (t->mide)
+    {
+        Mide(t, v);
+        Libera(t);
+        return SOCKET_INVALID; // there is no session after this
+    }
     g_tuneles[slot] = t;
     return DIRECTO_BASE + slot;
 }

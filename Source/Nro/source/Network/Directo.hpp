@@ -33,7 +33,7 @@ struct Entrada
 struct Carta
 {
     std::string tipo, yo, para;
-    bool cambia = false;
+    bool cambia = false, mide = false;
     Bytes publica;
     std::vector<Entrada> entradas;
 };
@@ -76,6 +76,9 @@ class Tunel
     long Lee(uint8_t *a, size_t n);
     bool Escribe(const uint8_t *p, size_t n);
     void MandaDatagrama(const uint8_t *p, size_t n);
+    // Measuring the way (HostProtocol/MedidaWire.h). alVolver is called by Bombea; only its thread may change it.
+    void MandaEco(const uint8_t *p, size_t n);
+    Datagrama alVolver;
 
   private:
     struct Via
@@ -145,7 +148,8 @@ class Tunel
 class Invitado
 {
   public:
-    Invitado(const std::string &id, const std::string &password, Registro log);
+    // mide: only to measure the way, there will be no session.
+    Invitado(const std::string &id, const std::string &password, Registro log, bool mide = false);
     ~Invitado();
     enum class Respuesta
     {
@@ -156,11 +160,13 @@ class Invitado
     Respuesta Espera(int ms, const std::atomic<bool> &cancela);
     // After an answer: opens the tunnel. Null = the two connections cannot reach each other.
     std::shared_ptr<Tunel> Conecta(const std::atomic<bool> &cancela);
+    bool SabeMedir(); // after an answer
 
   private:
     void Corre();
     void Para();
     const std::string id, password;
+    const bool mide;
     Registro log;
     Codigo codigo;
     std::string yo;

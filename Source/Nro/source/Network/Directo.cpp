@@ -4,6 +4,7 @@
 #include "Directo.hpp"
 #include "DirectoRed.hpp"
 #include "DnsClient.hpp"
+#include "../HostProtocol/MedidaWire.h"
 
 #include <algorithm>
 #include <arm_neon.h>
@@ -194,6 +195,8 @@ static std::string Escribe(const Carta &c, int64_t hora)
 {
     nlohmann::json j;
     j["v"] = 1, j["t"] = c.tipo, j["yo"] = c.yo, j["para"] = c.para, j["hora"] = hora, j["cambia"] = c.cambia;
+    if (c.mide)
+        j["mide"] = true;
     j["pub"] = Base64(c.publica.data(), c.publica.size());
     auto dir = nlohmann::json::array();
     for (const auto &e : c.entradas)
@@ -214,6 +217,7 @@ static bool Lee(const std::string &texto, int64_t hora, Carta &c)
         return false;
     c.tipo = cadena("t"), c.yo = cadena("yo"), c.para = cadena("para");
     c.cambia = j.contains("cambia") && j["cambia"] == true;
+    c.mide = j.contains("mide") && j["mide"] == true;
     if (c.yo.size() != 24 || !DeBase64(cadena("pub"), c.publica))
         return false;
     if (j.contains("dir") && j["dir"].is_array())
@@ -628,6 +632,11 @@ void Tunel::Trata(int por, const sockaddr_in &de, const uint8_t *p, size_t n, co
     case Recibido:
         LlegaRecibido(cuerpo, largo - 1);
         break;
+    case MEDIDA_VUELTA:
+        l.unlock();
+        if (alVolver)
+            alVolver(cuerpo, largo - 1);
+        break;
     case Cierra:
         cerrado = true;
         break;
@@ -661,6 +670,17 @@ bool Tunel::Bombea(int ms, const Datagrama &llega)
     Cuida();
     std::lock_guard<std::recursive_mutex> l(m);
     return !cerrado;
+}
+void Tunel::MandaEco(const uint8_t *p, size_t n)
+{
+    Via v;
+    {
+        std::lock_guard<std::recursive_mutex> l(m);
+        if (!abierto || cerrado || n > MEDIDA_MAX)
+            return;
+        v = camino;
+    }
+    Manda(v.por, v.hacia, MEDIDA_ECO, p, n);
 }
 void Tunel::MandaDatagrama(const uint8_t *p, size_t n)
 {
@@ -820,7 +840,7 @@ void Tunel::Cuida()
 }
 
 // ---- The guest --------------------------------------------------------------------------
-Invitado::Invitado(const std::string &id, const std::string &password, Registro log) : id(id), password(password), log(std::move(log))
+Invitado::Invitado(const std::string &id, const std::string &password, Registro log, bool mide) : id(id), password(password), mide(mide), log(std::move(log))
 {
     uint8_t n[12];
     randomGet(n, 12);
@@ -882,7 +902,7 @@ void Invitado::Corre()
         if (carta.empty())
         {
             Carta c;
-            c.tipo = "toca", c.yo = yo, c.cambia = camino->Cambia(), c.publica = camino->Publica(), c.entradas = camino->Entradas();
+            c.tipo = "toca", c.yo = yo, c.cambia = camino->Cambia(), c.mide = mide, c.publica = camino->Publica(), c.entradas = camino->Entradas();
             carta = codigo.Sella(Escribe(c, redes.Hora()));
             log(std::string("Direct: knocking after ") + std::to_string(AhoraMs() - t) + " ms" + (c.cambia ? " (this internet changes ports)" : ""));
         }
@@ -905,6 +925,11 @@ Invitado::Respuesta Invitado::Espera(int ms, const std::atomic<bool> &cancela)
     while (!termino && !cancela && AhoraMs() < hasta)
         cv.wait_for(l, std::chrono::milliseconds(50));
     return fallido || !contestado ? Respuesta::Nada : lleno ? Respuesta::Lleno : Respuesta::Si;
+}
+bool Invitado::SabeMedir()
+{
+    std::lock_guard<std::mutex> l(m);
+    return contestado && respuesta.mide;
 }
 std::shared_ptr<Tunel> Invitado::Conecta(const std::atomic<bool> &cancela)
 {

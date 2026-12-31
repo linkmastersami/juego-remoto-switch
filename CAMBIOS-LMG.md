@@ -2,6 +2,11 @@
 
 Base: OQB Remote Play `1.0.0-beta.2+oqb.9`, commit `604e1b988ee6c3ef93ee4a58e01596342a512fd7` de https://github.com/ohquebacan/NX-Remote-Play
 
+## 1.2.0-prueba1 · sin publicar
+
+- `MedidaWire.h`, `Network/Medida.hpp`, `Network/Medicion.cpp` y `Medicion.hpp` (nuevos), `modes/Directo.c`, `Network/Directo.cpp`, `Scenes/SceneHost.cpp`: botón «Medir el enlace entre las dos consolas». La app entra por el mismo túnel cifrado y manda 60 paquetes por segundo durante 30 segundos; el módulo de la otra consola los devuelve, sin video ni controles. Primer paso para jugar en local entre dos casas; todavía no toca ningún juego.
+- `pruebas/medida.cpp` y `pruebas/enlace.py`: la cuenta, y el código real de los dos lados por una red imitada.
+
 ## 1.1.2 · 30 de diciembre de 2026
 
 - `Source/Host/source/modes/Viewers.c` y `FilaVideo.h`: si una pantalla pierde el hilo, la petición de una imagen completa se repite hasta que la recibe. Antes se olvidaba si la otra acababa de pedir una, y quedaba congelada unos tres segundos.
