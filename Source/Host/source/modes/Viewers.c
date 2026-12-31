@@ -151,6 +151,7 @@ struct Viewer
 
     u8 inBuf[DK_PACKET_SIZE > VN_PACKET_MAX ? DK_PACKET_SIZE : VN_PACKET_MAX]; // the longest message: a device key
     bool deliveryFeedback;
+    bool web;      // guarded by lock: a browser, which says itself what its connection takes
     bool udpVideo; // guarded by lock;  feedback is consumed but not applied on UDP
     NqControl deliveryControl;
     u32 inHave;
@@ -162,10 +163,12 @@ struct Viewer
     atomic_bool inputRunning, inputAlive;
     Thread inputThread;
     bool inputStarted;
+    u64 lateNs; // when it last fell too far behind (0 = never)
     u32 frames, late; // pictures queued, and times it fell too far behind: for the support log
 };
 
 #include "../nxrp_host_budget.h"
+#include "Reparto.h"
 static Viewer g_viewers[VIEWER_MAX];
 
 u32 Viewers_VideoBudgetBps(void)
@@ -184,20 +187,21 @@ u32 Viewers_VideoBudgetBps(void)
         mutexUnlock(&v->lock);
     }
     const u32 ceiling = NxrpHostVideoBudgetBps(viewers, audio);
-    u32 target = ceiling;
+    RepartoPantalla each[VIEWER_MAX];
+    u32 n = 0;
     for (int i = 0; i < VIEWER_MAX; ++i)
     {
         Viewer *v = &g_viewers[i];
         mutexLock(&v->lock);
-        if (v->streaming && (v->udpVideo || v->deliveryControl.target_bps))
+        if (v->streaming)
         {
-            const u32 limit = NqClamp(v->udpVideo ? UdpmVideo_TargetBps() : v->deliveryControl.target_bps, ceiling);
-            if (limit < target)
-                target = limit;
+            const u32 takes = v->udpVideo ? UdpmVideo_TargetBps() : v->deliveryControl.target_bps;
+            each[n].limite = takes ? NqClamp(takes, ceiling) : ceiling;
+            each[n++].web = v->web;
         }
         mutexUnlock(&v->lock);
     }
-    return target;
+    return RepartoMeta(each, n, ceiling);
 }
 
 static Mutex g_deliveryBudgetLock;
@@ -266,6 +270,18 @@ void Viewers_EnableFeedback(Viewer *v, bool enabled, bool udp)
     v->udpVideo = udp;
     NqReset(&v->deliveryControl);
     mutexUnlock(&v->lock);
+}
+// Its pictures change over from TCP to the fast way: what waited is dropped, and the new way starts with a complete picture.
+void Viewers_MoveToUdp(Viewer *v)
+{
+    mutexLock(&v->lock);
+    VqClear(&v->q);
+    v->queuedTicket = 0;
+    v->needIdr = true;
+    v->udpVideo = true;
+    NqReset(&v->deliveryControl);
+    mutexUnlock(&v->lock);
+    NxrpVideo_RequestKeyframe();
 }
 static u8 g_ring0[VIEWER_RING0_SIZE];
 static u8 g_ringN[VIEWER_MAX - 1][VIEWER_RINGN_SIZE];
@@ -378,6 +394,7 @@ bool Viewers_VideoActive(void)
 bool Viewers_VideoSubmit(const void *data, u32 size, u64 timestamp)
 {
     const u64 ticket = ++g_videoTicket;
+    const u64 now = armTicksToNs(svcGetSystemTick());
     u32 mask = 0;
     bool resync = false;
     const bool idr = CaptureVideoHasIdr(data, size);
@@ -403,7 +420,10 @@ bool Viewers_VideoSubmit(const void *data, u32 size, u64 timestamp)
         if (what != Fila_Mete)
         {
             if (!v->needIdr && !v->dropUntilIdr)
+            {
                 v->late++;
+                v->lateNs = now;
+            }
             VqClear(&v->q);
             v->queuedTicket = 0;
         }
@@ -436,8 +456,7 @@ bool Viewers_VideoSubmit(const void *data, u32 size, u64 timestamp)
     g_videoWaitMask = mask;
     g_lastFrameTick = svcGetSystemTick();
     // Bound exceptional secondary resyncs; never reproduce the age-reset storm.
-    const u64 now = armTicksToNs(svcGetSystemTick());
-    g_videoSubmitNs = now;
+    g_videoSubmitNs = armTicksToNs(svcGetSystemTick());
     const u64 last = now - g_videoResyncNs;
     if (resync && (!g_videoResyncNs || last >= FilaPausa(g_videoResyncs)))
     {
@@ -455,7 +474,7 @@ bool Viewers_VideoWaitDelivery(void)
     for (;;)
     {
         bool pending = false, behind = false;
-        const u64 since = armTicksToNs(svcGetSystemTick()) - g_videoSubmitNs;
+        const u64 now = armTicksToNs(svcGetSystemTick()), since = now - g_videoSubmitNs;
         int winner = -1;
         u64 first = UINT64_MAX;
         for (int i = 0; i < VIEWER_MAX; ++i)
@@ -466,7 +485,7 @@ bool Viewers_VideoWaitDelivery(void)
             mutexLock(&v->lock);
             if (v->streaming && !v->kick)
             {
-                behind |= FilaAguanta(v->q.count, since);
+                behind |= FilaAguanta(v->q.count, since, v->lateNs ? now - v->lateNs : UINT64_MAX);
                 if (v->completedTicket >= g_videoWaitTicket && v->completedNs < first)
                 {
                     winner = i;
@@ -777,6 +796,7 @@ void Viewers_WebVideoSent(Viewer *v)
 void Viewers_WebTarget(Viewer *v, u32 bps)
 {
     mutexLock(&v->lock);
+    v->web = true;
     v->deliveryControl.target_bps = bps;
     mutexUnlock(&v->lock);
 }
@@ -1479,6 +1499,8 @@ void Viewers_Attach(Viewer *v, int socket, bool wantAudio, int audioBatching, bo
     v->dropUntilIdr = false;
     v->queuedTicket = v->sendingTicket = v->completedTicket = v->completedNs = 0;
     v->frames = v->late = 0;
+    v->lateNs = 0;
+    v->web = false;
     v->streaming = true;
     mutexUnlock(&v->lock);
 

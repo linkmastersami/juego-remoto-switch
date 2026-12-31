@@ -97,6 +97,7 @@ bool Viewers_VideoSubmit(const void *data, u32 size, u64 timestamp);
 bool Viewers_VideoWaitDelivery(void);
 u32 Viewers_VideoBudgetBps(void);
 void Viewers_EnableFeedback(Viewer *v, bool enabled, bool udp);
+void Viewers_MoveToUdp(Viewer *v); // in mid-session (UdpmVideo_Retry)
 // ---- control places -------------------------------------------------------------------------------
 // A guest of a computer that is already watching: a place with a name and a controller, no video and no audio. It has no thread of its
 // own (the system's threads are nearly used up): the input worker of whoever is streaming serves it, and it ends when nobody streams.

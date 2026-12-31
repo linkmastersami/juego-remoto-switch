@@ -99,7 +99,9 @@ static inline bool NqApply(NqControl *c, const NqReport *r, uint64_t now, uint32
             ++c->good;
         if (c->good >= 8 && (!c->reduction_us || now - c->reduction_us >= 2000000ULL))
         {
-            const uint32_t step = c->target_bps / 20u > 64000u ? c->target_bps / 20u : 64000u;
+            // Far down it climbs faster: at 64 kbps each time, one bad moment left a poor picture for minutes.
+            const uint32_t part = c->target_bps / (c->target_bps < 2000000u ? 4u : 20u);
+            const uint32_t step = part > 64000u ? part : 64000u;
             c->target_bps = NqClamp(c->target_bps + step, ceiling);
             c->good = 0;
         }

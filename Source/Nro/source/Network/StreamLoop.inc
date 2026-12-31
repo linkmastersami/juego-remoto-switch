@@ -36,6 +36,11 @@ void StreamLoop(int s, const uint8_t response[72], const sockaddr_in &server, bo
     bool protocolError = false, firstUdp = false;
     int udpSocket = -1;
     const bool feedback = ReadLe32(response + 4) == DeliveryAck;
+    const bool atHome = lan || (direct && g_tunel->Camino() == "casa");
+    g_atHome.store(atHome);
+    // The host starts over TCP when it does not hear this console in time. The fast way is asked for a while longer (RETRY_US there).
+    uint64_t overTcpSince = 0;
+    constexpr uint64_t AskFor = 60000000;
     auto wire = [&](const uint8_t *p, size_t n, bool fromUdp) {
         const uint8_t meta = p[16];
         const auto now = NowUs();
@@ -58,23 +63,18 @@ void StreamLoop(int s, const uint8_t response[72], const sockaddr_in &server, bo
             return;
         if (!fromUdp && udp.Active())
         {
-            // Fallback guard: unused offered UDP cannot time out a working TCP stream.
             if (udp.Locked())
+                return; // it was on its way when the pictures changed over
+            if (!overTcpSince)
             {
-                Log("Video: unexpected TCP video after UDP bound");
-                protocolError = true;
-                return;
+                overTcpSince = now;
+                Log("NXRP N001: host selected TCP video fallback; still asking for UDP");
             }
-            Log("NXRP N001: host selected TCP video fallback");
-            udp.Stop();
-            if (udpSocket >= 0)
-                close(udpSocket);
-            udpSocket = -1;
         }
         if (fromUdp && !firstUdp)
         {
             firstUdp = true;
-            Log("UDPM NRO: first complete video packet received");
+            Log(overTcpSince ? "UDPM NRO: changed over from TCP to UDP" : "UDPM NRO: first complete video packet received");
         }
         if (lastVideo)
         {
@@ -137,9 +137,18 @@ void StreamLoop(int s, const uint8_t response[72], const sockaddr_in &server, bo
     else
         Log("NXRP N001: TCP video (no UDP offer)");
 
+    udp.AtHome(atHome);
     while (!Cancelled() && !protocolError)
     {
         auto now = NowUs();
+        if (overTcpSince && udp.Active() && !udp.Locked() && now - overTcpSince > AskFor)
+        {
+            Log("NXRP N001: no UDP in a minute; this session stays on TCP");
+            udp.Stop();
+            if (udpSocket >= 0)
+                close(udpSocket);
+            udpSocket = -1;
+        }
         udp.Poll(now);
         if (g_requestKeyframe.exchange(false))
             udp.RequestKeyframe(now);
@@ -188,7 +197,7 @@ void StreamLoop(int s, const uint8_t response[72], const sockaddr_in &server, bo
                 const ssize_t n = recvfrom(udpSocket, dg, sizeof(dg), MSG_DONTWAIT, (sockaddr *)&from, &fl);
                 if (n < 0)
                 {
-                    if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+                    if (udp.Locked() && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
                         protocolError = true;
                     break;
                 }
@@ -236,12 +245,12 @@ void StreamLoop(int s, const uint8_t response[72], const sockaddr_in &server, bo
                 break;
             }
         }
-        if (udp.Silent(now))
+        if (udp.Locked() && udp.Silent(now))
         {
             Log("UDPM NRO: video silent for 15 seconds");
             break;
         }
-        if (!udp.Active() && now - lastAny >= 15000000)
+        if (!udp.Locked() && now - lastAny >= 15000000)
         {
             Log("Video: TCP silent for 15 seconds");
             break;

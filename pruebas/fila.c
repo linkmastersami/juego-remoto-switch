@@ -26,6 +26,7 @@ typedef struct
     CondVar cv;
     VQ q;
     u64 queuedTicket, sendingTicket, completedTicket, completedNs;
+    u64 lateNs;
     u32 frames, late;
 } Viewer;
 static Viewer g_viewers[VIEWER_MAX];
@@ -142,7 +143,7 @@ int main(int argc, char **argv)
     Corre("Tres pantallas", (Modo[]){igual, lento, igual}, 3);
     es(g_p[0].peor < 250 && g_p[1].peor < 250 && g_p[2].peor < 250, "las tres fluidas");
     Corre("Una no alcanza ni 25 por segundo", (Modo[]){igual, pesimo}, 2);
-    es(g_p[0].vistos > 1600 && g_p[0].peor < 250, "la buena sigue bien");
+    es(g_p[0].vistos > 2700 && g_p[0].peor < 250, "la buena sigue bien");
     es(!g_p[1].quejas, "la mala no se queda esperando");
     Corre("Una pierde el internet", (Modo[]){igual, corta}, 2);
     es(g_p[0].vistos > 2900 && g_p[0].peor < 250, "la otra ni lo nota");

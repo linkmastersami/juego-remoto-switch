@@ -40,7 +40,9 @@ static inline uint64_t FilaPausa(uint32_t seguidas)
 {
     return 300000000ULL << (seguidas < 3 ? seguidas : 3); // 0.3, 0.6, 1.2 and 2.4 s
 }
-static inline bool FilaAguanta(uint32_t esperan, uint64_t desdeUltimoNs)
+// Whoever was left behind anyway is not waited for during a while: with a viewer that cannot keep up, waiting only slows the others.
+#define FILA_CASTIGO_NS 5000000000ULL
+static inline bool FilaAguanta(uint32_t esperan, uint64_t desdeUltimoNs, uint64_t desdeTardeNs)
 {
-    return esperan >= FILA_ATRASO && desdeUltimoNs < FILA_ESPERA_NS;
+    return esperan >= FILA_ATRASO && desdeUltimoNs < FILA_ESPERA_NS && desdeTardeNs >= FILA_CASTIGO_NS;
 }

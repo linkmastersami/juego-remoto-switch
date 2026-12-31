@@ -22,6 +22,9 @@ void UdpmVideo_NatOffer(u8 key[16]);
 void UdpmVideo_End(void);
 // Waits up to waitMs for the client's Hello from the TCP peer's IP. True = video goes over UDP.
 bool UdpmVideo_Bind(int tcpSocket, u32 waitMs, const char *relayIp, u16 relayPort);
+// After a Bind that failed: looks again for the Hello, without waiting. 1 = it arrived, start with a complete picture; 0 = not yet;
+// -1 = nothing to wait for (End frees the place).
+int UdpmVideo_Retry(void);
 // Sends one video wire packet (header + payload). Paced; returns false on a fatal socket error.
 // *pacedNs receives the deliberate pacing wait (not transport time).
 bool UdpmVideo_Send(const u8 *wire, u32 size, u64 *pacedNs);

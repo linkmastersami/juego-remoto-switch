@@ -361,9 +361,8 @@ static void StreamRun(Viewer *v, int socket, const ProtoParsedHandshake *parsedI
 {
     const bool wantAudio = parsedIn->RequestedAudio;
     // NXRP: bind before attaching so no video queues up while we wait for the Hello.
-    const bool udp = (parsedIn->UdpOffer) && UdpmVideo_Bind(socket, 2000, g_relayHost, g_relayPort);
-    if (parsedIn->UdpOffer && !udp)
-        UdpmVideo_End();
+    bool udp = (parsedIn->UdpOffer) && UdpmVideo_Bind(socket, 2000, g_relayHost, g_relayPort);
+    bool searching = parsedIn->UdpOffer && !udp; // it starts over TCP and changes over if the fast way opens
     Viewers_Attach(v, socket, wantAudio, parsedIn->AudioBatching,
                    parsedIn->OpusAudio);
     Viewers_EnableFeedback(v, parsedIn->DeliveryFeedback, udp);
@@ -371,6 +370,8 @@ static void StreamRun(Viewer *v, int socket, const ProtoParsedHandshake *parsedI
     if (!Viewers_VideoStartInput(v))
     {
         Viewers_Detach(v);
+        if (udp || searching)
+            UdpmVideo_End();
         ProtoClientGlobalStateDisconnected();
         return;
     }
@@ -379,6 +380,18 @@ static void StreamRun(Viewer *v, int socket, const ProtoParsedHandshake *parsedI
 
     while (true)
     {
+        if (searching)
+        {
+            const int found = UdpmVideo_Retry();
+            if (found > 0)
+            {
+                udp = true;
+                Viewers_MoveToUdp(v);
+            }
+            else if (found < 0)
+                UdpmVideo_End();
+            searching = found == 0;
+        }
         if (udp)
         {
             UdpmVideo_Service();
@@ -425,7 +438,7 @@ static void StreamRun(Viewer *v, int socket, const ProtoParsedHandshake *parsedI
     }
 
     Viewers_Detach(v); // also releases this viewer's pad / HOME / touch
-    if (parsedIn->UdpOffer)
+    if (udp || searching) // otherwise the place may already be somebody else's
         UdpmVideo_End();
     ProtoClientGlobalStateDisconnected();
 }

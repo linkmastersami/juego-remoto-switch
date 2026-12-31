@@ -21,6 +21,13 @@ class PresentationSchedule
     static constexpr int64_t DecayQuietUs = 2000000;
     static constexpr int64_t WarmupUs = 1000000;    // start-up bursts are not the path
     static constexpr int64_t FloorWindowUs = 10000000;
+    // Both consoles on the same network: packets take a few milliseconds, so a late one is an accident and not the path. Waiting for
+    // the worst of them cost 45 ms of delay all the time; now at most 20 plus the decoder's allowance.
+    static constexpr int64_t HomeJitterUs = 20000, HomeQuietUs = 1000000;
+    void AtHome(bool yes)
+    {
+        home = yes;
+    }
 
     // Local time (same clock as arrivalUs) at which to hand the frame on: never before its arrival, never
     // more than MaxExtraUs after it, never before the previous frame (the queue keeps their order).
@@ -43,6 +50,7 @@ class PresentationSchedule
     static constexpr int64_t DecodeAllowanceUs = 4000, BandUs = 6000, MinHoldUs = 1000000;
     static constexpr int64_t None = std::numeric_limits<int64_t>::max();
     int64_t firstArrival = std::numeric_limits<int64_t>::min(), last = std::numeric_limits<int64_t>::min();
+    bool home = false;
     int64_t windowStart = 0, windowMin = None, previousWindowMin = None;
     int64_t highWater = 0, lastHigh = 0, target = -1, lastChange = 0;
 
@@ -61,15 +69,15 @@ class PresentationSchedule
         const int64_t floor = std::min(windowMin, previousWindowMin);
         if (firstArrival == std::numeric_limits<int64_t>::min())
             firstArrival = arrivalUs;
-        const int64_t sample = arrivalUs - firstArrival < WarmupUs ? 0 : std::min(transit - floor, MaxJitterUs);
+        const int64_t sample = arrivalUs - firstArrival < WarmupUs ? 0 : std::min(transit - floor, home ? HomeJitterUs : MaxJitterUs);
 
         if (sample >= highWater * 8 / 10)
         {
             lastHigh = arrivalUs;
             if (sample > highWater)
-                highWater = sample * 5 / 4;
+                highWater = home ? sample : sample * 5 / 4;
         }
-        else if (arrivalUs - lastHigh > DecayQuietUs)
+        else if (arrivalUs - lastHigh > (home ? HomeQuietUs : DecayQuietUs))
         {
             highWater = highWater * 8 / 10;
             lastHigh = arrivalUs;
@@ -83,6 +91,34 @@ class PresentationSchedule
         }
         return hostTimestampUs + floor + target;
     }
+};
+
+// Pictures that wait to be shown one per screen refresh. As many arrive as are shown, so a burst that left two of them waiting left them
+// for the whole session: pure delay. When for a second there were never fewer than two, one is decoded without being shown.
+class Backlog
+{
+  public:
+    static constexpr int Loops = 60;
+    static constexpr size_t Spare = 2;
+    // Once per refresh, with those waiting before one is shown. True: drop one from the screen.
+    bool TooMany(size_t waiting)
+    {
+        least = std::min(least, waiting);
+        if (++count < Loops)
+            return false;
+        const bool yes = least >= Spare;
+        Reset();
+        return yes;
+    }
+    void Reset()
+    {
+        least = std::numeric_limits<size_t>::max();
+        count = 0;
+    }
+
+  private:
+    size_t least = std::numeric_limits<size_t>::max();
+    int count = 0;
 };
 
 // Tells the host how far behind its best case frames arrive (UDPM Congestion, every 250 ms), so it lowers the

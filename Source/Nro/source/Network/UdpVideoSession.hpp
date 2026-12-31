@@ -86,6 +86,10 @@ class UdpVideoSession
     bool Push(const uint8_t *, size_t, UdpEndpoint from, uint64_t now);
     void Poll(uint64_t now);
     void RequestKeyframe(uint64_t now);
+    void AtHome(bool yes) // after Start
+    {
+        schedule.AtHome(yes);
+    }
     void Stop();
     bool Active() const
     {

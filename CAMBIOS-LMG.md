@@ -2,6 +2,13 @@
 
 Base: OQB Remote Play `1.0.0-beta.2+oqb.9`, commit `604e1b988ee6c3ef93ee4a58e01596342a512fd7` de https://github.com/ohquebacan/NX-Remote-Play
 
+## 1.2.0-prueba2 · sin publicar
+
+- `modes/UdpmVideo.c`, `modes/PunchProbe.c`, `Network/StreamLoop.inc`: cada sesión abre su propio socket UDP. Si la app no se escucha a tiempo, la imagen empieza por TCP y durante un minuto se sigue buscando la vía rápida; al abrir, se cambia con una imagen completa.
+- `modes/Reparto.h` (nuevo), `modes/Viewers.c`, `FilaVideo.h`, `net/delivery_control.h`: una consola atorada ya no baja la calidad de los demás a menos de 4 Mbps, no se le espera durante cinco segundos después de perder el hilo, y desde muy abajo la calidad sube más rápido.
+- `Network/Playout.hpp`, `Network/PunchConnector.cpp`: en la misma red la app guarda cada imagen 20 ms más el margen del decodificador, como mucho, y vacía la fila que dejaba una ráfaga.
+- `pruebas/reparto.cpp`, `espera.cpp` y `via_rapida.py` (nuevas).
+
 ## 1.2.0-prueba1 · sin publicar
 
 - `MedidaWire.h`, `Network/Medida.hpp`, `Network/Medicion.cpp` y `Medicion.hpp` (nuevos), `modes/Directo.c`, `Network/Directo.cpp`, `Scenes/SceneHost.cpp`: botón «Medir el enlace entre las dos consolas». La app entra por el mismo túnel cifrado y manda 60 paquetes por segundo durante 30 segundos; el módulo de la otra consola los devuelve, sin video ni controles. Primer paso para jugar en local entre dos casas; todavía no toca ningún juego.

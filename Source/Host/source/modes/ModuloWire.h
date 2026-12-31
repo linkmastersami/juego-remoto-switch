@@ -5,4 +5,4 @@
 // so that it can keep saying that the restart is missing. A module from before this answers ERR_IPC_UNKCMD and hangs up.
 // The same file is in modes/ and in HostProtocol/. LMG_MODULO goes up to LMG_NUMERO when Source/Host changes.
 #define CMD_LMG_MODULO 118 // takes nothing; answers a u32
-#define LMG_MODULO 9u
+#define LMG_MODULO 10u

@@ -17,6 +17,7 @@
 #define NX_EAGAIN 11 // same value net/sockets.c uses (Horizon BSD errno)
 #endif
 
+#define RETRY_US 60000000ULL          // the app stops asking after the same time
 #define RTX_SLOTS 128                // ~184 KB: NACK window of ~115 KB of video plus the audio shards
 #define SILENT_LIMIT_US 5000000ULL
 // Pacing: P-frames at 2x the 10 Mbps target; keyframes faster so an IDR does not take
@@ -37,6 +38,9 @@ static UdpmRtxSlot g_rtx[RTX_SLOTS];
 static atomic_bool g_reserved;
 static int g_sock = -1;
 static u32 g_session;
+static int g_retryTunnel; // the search for the fast way goes on while the picture travels over TCP (UdpmVideo_Retry)
+static u32 g_retryPeer;
+static u64 g_retryStart, g_retryLook, g_retrySocket; // g_retryStart 0: not searching
 static bool g_bound, g_nat, g_natPeer, g_txReady, g_lan;
 static u8 g_natKey[16];
 static struct sockaddr_in g_relay, g_candidate;
@@ -159,12 +163,27 @@ static bool OpenSocket(void)
     return true;
 }
 
+static bool NewSocket(void)
+{
+    if (g_sock >= 0)
+        bsdClose(g_sock);
+    g_sock = -1;
+    for (int i = 0; i < 5; i++)
+    {
+        if (OpenSocket())
+            return true;
+        svcSleepThread(10000000ULL); // the port may take a moment to be free
+    }
+    return false;
+}
+
 u64 UdpmVideo_Offer(void)
 {
     bool expected = false;
     if (!atomic_compare_exchange_strong(&g_reserved, &expected, true))
         return 0; // one UDP viewer at a time
-    if (!OpenSocket())
+    // A socket kept from an earlier session may have stopped receiving (the console slept, the Wi-Fi came back): each one gets its own.
+    if (!NewSocket())
     {
         atomic_store(&g_reserved, false);
         return 0;
@@ -181,6 +200,7 @@ void UdpmVideo_End(void)
     if (!atomic_load(&g_reserved))
         return;
     g_bound = false;
+    g_retryStart = 0;
     g_session = 0;
     g_nat = g_natPeer = g_txReady = false;
     g_tunnel = -1;
@@ -296,6 +316,57 @@ static void Drain(u32 tcpPeerIp)
     }
 }
 
+// The guest's Hello arrived: from here on its pictures go this way.
+static void Begin(void)
+{
+    UdpmSenderConfig cfg;
+    UdpmSenderDefaultConfig(&cfg);
+    cfg.burst_bytes = g_lan ? BURST_LAN_BYTES : BURST_WAN_BYTES;
+    UqReset(&g_control);
+    atomic_store(&g_targetBps, UQ_CEILING_BPS);
+    UdpmSenderInit(&g_tx, &cfg, g_session, g_rtx, RTX_SLOTS, SendDg, NowUs, SleepUs, NULL);
+    g_txReady = true;
+    g_eagain = g_dropped = g_nacks = g_keyRequests = g_hellos = 0;
+    memset(&g_fb, 0, sizeof(g_fb));
+    g_maxBsdUs = 0;
+    g_lastHeardUs = g_lastReportUs = NowUs(NULL);
+    g_lastFrameUs = g_frameGapUs = g_frameSendUs = g_frameAgeUs = 0;
+    atomic_store(&g_lastCaptureUs, 0);
+    g_audioUs = g_waitUs = g_drainUs = g_reportUs = 0;
+}
+
+int UdpmVideo_Retry(void)
+{
+    if (!g_retryStart)
+        return -1;
+    const u64 now = NowUs(NULL);
+    if (now < g_retryLook)
+        return 0;
+    g_retryLook = now + 50000;
+    g_tunnel = g_retryTunnel;
+    if (g_sock >= 0)
+        Drain(g_retryPeer);
+    if (g_bound)
+    {
+        NetworkSupportLine("UDP bound late: %u ms after the first try gave up", (unsigned)((now - g_retryStart) / 1000));
+        g_retryStart = 0;
+        Begin();
+        return 1;
+    }
+    if (now - g_retryStart > RETRY_US)
+    {
+        NetworkSupportLine("UDP: no answer in %u s, this session stays on TCP", (unsigned)(RETRY_US / 1000000));
+        g_retryStart = 0;
+        return -1;
+    }
+    if (g_tunnel < 0 && now - g_retrySocket > 3000000ULL)
+    {
+        g_retrySocket = now;
+        NewSocket();
+    }
+    return 0;
+}
+
 bool UdpmVideo_Bind(int tcpSocket, u32 waitMs, const char *relayIp, u16 relayPort)
 {
     if (!atomic_load(&g_reserved) || g_sock < 0)
@@ -306,10 +377,7 @@ bool UdpmVideo_Bind(int tcpSocket, u32 waitMs, const char *relayIp, u16 relayPor
         return false;
     }
     g_tunnel = Directo_Es(tcpSocket) ? tcpSocket : -1;
-    UqReset(&g_control);
-    atomic_store(&g_targetBps, UQ_CEILING_BPS);
-    UdpmSenderConfig cfg;
-    UdpmSenderDefaultConfig(&cfg);
+    g_retryStart = 0;
     memset(&g_relay, 0, sizeof(g_relay));
     g_relay.sin_family = AF_INET;
     g_relay.sin_port = htons(relayPort);
@@ -321,7 +389,6 @@ bool UdpmVideo_Bind(int tcpSocket, u32 waitMs, const char *relayIp, u16 relayPor
     const bool lan = ((peerIp >> 24) == 10 || (peerIp >> 20) == 0xAC1 || (peerIp >> 16) == 0xC0A8) &&
                      (g_tunnel < 0 || Directo_EnCasa(g_tunnel));
     g_lan = lan;
-    cfg.burst_bytes = lan ? BURST_LAN_BYTES : BURST_WAN_BYTES;
     if (g_nat && !lan)
         waitMs = 8000;
     u64 nextRegister = 0;
@@ -354,26 +421,23 @@ bool UdpmVideo_Bind(int tcpSocket, u32 waitMs, const char *relayIp, u16 relayPor
         // Release builds keep this line so a failed bind names its cause.
         NetworkSupportLine("UDP bind failed lan=%u waited_ms=%u datagrams=%u hellos=%u hello_wrong_ip=%u nat_regs=%u relay_replies=%u",
                            lan ? 1u : 0u, waitMs, g_bindDatagrams, g_hellos, g_helloWrongIp, g_natSent, g_natRelayRx);
+        if (lan || g_tunnel >= 0)
+        {
+            g_retryTunnel = g_tunnel;
+            g_retryPeer = tcpPeer.sin_addr.s_addr;
+            g_retryStart = g_retrySocket = NowUs(NULL);
+            g_retryLook = 0;
+        }
         g_tunnel = -1;
-        // Open a fresh socket for the next offer in case this one stopped receiving.
-        bsdClose(g_sock);
-        g_sock = -1;
+        NewSocket(); // this one may have stopped receiving
         return false;
     }
     NetworkSupportLine("UDP bound lan=%u after_ms=%u hellos=%u pace=%u/%u Mbps burst=%u B bsd_sessions=%u",
                        lan ? 1u : 0u, (u32)((NowUs(NULL) - start) / 1000), g_hellos,
                        (lan ? PACE_NORMAL_BPS : PACE_WAN_NORMAL_BPS) / 1000000u,
-                       (lan ? PACE_KEYFRAME_BPS : PACE_WAN_KEYFRAME_BPS) / 1000000u, cfg.burst_bytes,
+                       (lan ? PACE_KEYFRAME_BPS : PACE_WAN_KEYFRAME_BPS) / 1000000u, lan ? BURST_LAN_BYTES : BURST_WAN_BYTES,
                        SocketBsdSessions());
-    UdpmSenderInit(&g_tx, &cfg, g_session, g_rtx, RTX_SLOTS, SendDg, NowUs, SleepUs, NULL);
-    g_txReady = true;
-    g_eagain = g_dropped = g_nacks = g_keyRequests = g_hellos = 0;
-    memset(&g_fb, 0, sizeof(g_fb));
-    g_maxBsdUs = 0;
-    g_lastHeardUs = g_lastReportUs = NowUs(NULL);
-    g_lastFrameUs = g_frameGapUs = g_frameSendUs = g_frameAgeUs = 0;
-    atomic_store(&g_lastCaptureUs, 0);
-    g_audioUs = g_waitUs = g_drainUs = g_reportUs = 0;
+    Begin();
     return true;
 }
 

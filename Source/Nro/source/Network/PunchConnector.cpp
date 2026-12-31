@@ -55,6 +55,7 @@ struct Frame
 std::deque<Frame> g_queue;
 std::atomic<bool> g_needResync{false};
 std::atomic<bool> g_requestKeyframe{false};
+std::atomic<bool> g_atHome{false}; // both consoles are on the same network
 std::atomic<int> g_backlogDrops{
     0}; //  telemetry: times the receive backlog hit MaxQueuedFrames and was dropped
 constexpr size_t MaxQueuedFrames = 90;
@@ -1045,7 +1046,11 @@ void Poll()
     {
         if ((int)pendingVideo.size() > winMaxPending)
             winMaxPending = (int)pendingVideo.size();
-        while (pendingVideo.size() > kMaxShowBacklog)
+        static Backlog backlog;
+        if (!g_atHome.load())
+            backlog.Reset();
+        const size_t allowed = g_atHome.load() && backlog.TooMany(pendingVideo.size()) ? pendingVideo.size() - 1 : kMaxShowBacklog;
+        while (pendingVideo.size() > std::min(allowed, kMaxShowBacklog))
         {
             ConnectorMedia::SetPresentFrames(false);
             videoCb(pendingVideo.front().data.data(), pendingVideo.front().data.size(), videoUser);
