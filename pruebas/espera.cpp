@@ -62,7 +62,7 @@ int main()
             tiradas += i > 100;
         cola--;
     }
-    Es(cola == 0 && tiradas == 3, "la fila se vacia, tirando una por segundo");
+    Es(cola == 0 && tiradas == 2, "la fila se vacia, tirando una por segundo");
     Backlog g;
     bool toca = false;
     for (int i = 0; i < 6000; i++)

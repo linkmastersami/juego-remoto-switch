@@ -149,6 +149,11 @@ int main(int argc, char **argv)
     es(g_p[0].vistos > 2900 && g_p[0].peor < 250, "la otra ni lo nota");
     Corre("Una sola", (Modo[]){igual}, 1);
     es(g_p[0].vistos > 2900 && g_p[0].peor < 200, "igual que siempre");
+    Corre("Una sola, y lenta", (Modo[]){pesimo}, 1);
+    es(g_p[0].vistos > 1300 && g_p[0].peor < 250 && !g_p[0].quejas, "va a su paso, sin congelarse");
+    const Modo floja = {40, 80, 0.05};
+    Corre("Dos lentas", (Modo[]){floja, floja}, 2);
+    es(g_p[0].vistos > 1000 && g_p[1].vistos > 1000 && !g_p[0].quejas && !g_p[1].quejas, "las dos siguen");
     // Se atoran 0.4 s de verdad, casi juntas: pierden el hilo y tienen que recuperarlo pronto.
     Corre("Las dos se atoran casi juntas, cada 10 segundos", (Modo[]){{3, 22, 0, 0, 5000}, {3, 22, 0, 0, 5300}}, 2);
     es(g_viewers[0].late + g_viewers[1].late > 0, "sí perdieron el hilo");
