@@ -22,6 +22,7 @@ jobs:
       - run: g++ -std=c++17 -Wall -Wextra -o /tmp/m pruebas/medida.cpp && /tmp/m
       - run: g++ -std=c++17 -Wall -Wextra -o /tmp/re pruebas/reparto.cpp && /tmp/re
       - run: g++ -std=c++17 -Wall -Wextra -o /tmp/es pruebas/espera.cpp && /tmp/es
+        if: always()
       - run: python3 pruebas/via_rapida.py
         if: always()
       - run: python3 pruebas/enlace.py

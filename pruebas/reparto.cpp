@@ -2,6 +2,7 @@
 #include "../Source/Host/source/modes/Reparto.h"
 #include "../Source/Host/source/net/delivery_control.h"
 #include <cstdio>
+#include <initializer_list>
 static int mal = 0;
 static void Es(bool bien, const char *que)
 {
